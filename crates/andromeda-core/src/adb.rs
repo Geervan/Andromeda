@@ -171,15 +171,15 @@ impl AdbClient {
     }
 
     pub fn get_logs(&self, serial: &str, tail: usize, tag_filter: Option<&str>) -> Result<String> {
-        let tail_str = tail.to_string();
-        let mut args = vec!["-s", serial, "logcat", "-d", "-t", &tail_str];
-        let filter_spec;
         if let Some(tag) = tag_filter {
-            filter_spec = format!("{tag}:V");
-            args.push("-s");
-            args.push(&filter_spec);
+            let filter_spec = format!("{tag}:V");
+            // `-s` applies the tag filter to the ring buffer, then we keep the last `tail`
+            // matching lines in Rust so noisy system tags never evict app logs.
+            let raw = self.run_text(&["-s", serial, "logcat", "-d", "-s", &filter_spec])?;
+            return Ok(tail_lines(&raw, tail));
         }
-        self.run_text(&args)
+        let tail_str = tail.to_string();
+        self.run_text(&["-s", serial, "logcat", "-d", "-t", &tail_str])
     }
 
     pub fn guest_meminfo(&self, serial: &str) -> Result<String> {
@@ -200,6 +200,44 @@ impl AdbClient {
     pub fn emu_kill(&self, serial: &str) -> Result<()> {
         let _ = self.run_text(&["-s", serial, "emu", "kill"])?;
         Ok(())
+    }
+
+    pub fn disable_package_for_user(&self, serial: &str, pkg: &str) -> bool {
+        self.run_text(&["-s", serial, "shell", "pm", "disable-user", "--user", "0", pkg])
+            .map(|out| out.contains("disabled"))
+            .unwrap_or(false)
+    }
+
+    pub fn set_global_setting(&self, serial: &str, key: &str, val: &str) -> Result<()> {
+        let _ = self.run_text(&["-s", serial, "shell", "settings", "put", "global", key, val])?;
+        Ok(())
+    }
+
+    pub fn set_secure_setting(&self, serial: &str, key: &str, val: &str) -> Result<()> {
+        let _ = self.run_text(&["-s", serial, "shell", "settings", "put", "secure", key, val])?;
+        Ok(())
+    }
+}
+
+fn tail_lines(raw: &str, tail: usize) -> String {
+    if tail == 0 {
+        return String::new();
+    }
+    let lines: Vec<&str> = raw.lines().collect();
+    let start = lines.len().saturating_sub(tail);
+    lines[start..].join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tails_last_n_filtered_log_lines() {
+        let sample = "l1\nl2\nl3\nl4";
+        assert_eq!(tail_lines(sample, 2), "l3\nl4");
+        assert_eq!(tail_lines(sample, 10), sample);
+        assert_eq!(tail_lines(sample, 0), "");
     }
 }
 

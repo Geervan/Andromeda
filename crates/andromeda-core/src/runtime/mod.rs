@@ -15,6 +15,7 @@ pub struct DeviceSpec {
     pub name: String,
     pub device_model: String,
     pub api_level: u32,
+    pub flavor: String,
     pub ram_mb: u64,
     pub cores: u32,
     pub disk_mb: u64,

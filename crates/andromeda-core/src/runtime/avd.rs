@@ -69,6 +69,14 @@ impl AvdRuntime {
         let cfg_path = self.avd_subdir(name).join("config.ini");
         let mut map = self.read_avd_config_ini(name)?;
 
+        map.insert(
+            "PlayStore.enabled".to_string(),
+            if spec.flavor == "google_apis_playstore" {
+                "yes".to_string()
+            } else {
+                "no".to_string()
+            },
+        );
         map.insert("hw.ramSize".to_string(), format!("{}M", spec.ram_mb));
         map.insert("hw.cpu.ncore".to_string(), spec.cores.to_string());
         map.insert("hw.gpu.enabled".to_string(), "yes".to_string());
@@ -109,8 +117,8 @@ impl AvdRuntime {
         Ok(())
     }
 
-    fn system_image_package(api_level: u32) -> String {
-        format!("system-images;android-{api_level};default;x86_64")
+    fn system_image_package(api_level: u32, flavor: &str) -> String {
+        format!("system-images;android-{api_level};{flavor};x86_64")
     }
 }
 
@@ -224,7 +232,7 @@ impl RuntimeAdapter for AvdRuntime {
             )));
         }
 
-        let pkg = Self::system_image_package(spec.api_level);
+        let pkg = Self::system_image_package(spec.api_level, &spec.flavor);
         let avdmanager = self.config.avdmanager_bin();
         if !avdmanager.exists() {
             return Err(AndromedaError::SdkNotFound(format!(
@@ -347,6 +355,10 @@ impl RuntimeAdapter for AvdRuntime {
             eprintln!("Warning (--ignore-guardrail): {warn}");
         }
         let _ = clear_stale_avd_locks(&avd_dir)?;
+        clear_stale_crashpad_db(&self.config.tmp_dir());
+        if !opts.headless {
+            let _ = ensure_visible_window_position(&avd_dir);
+        }
 
         let mut cmd = Command::new(self.config.emulator_exe());
         self.apply_env(&mut cmd);
@@ -381,6 +393,10 @@ impl RuntimeAdapter for AvdRuntime {
             if !opts.save_snapshot {
                 cmd.arg("-no-snapshot-save");
             }
+        }
+        if configured_ram < 2560 {
+            // Bypass Android Emulator 37.3's forced 2560 MB floor on API 34/35 x86_64.
+            cmd.args(["-qemu", "-m", &configured_ram.to_string()]);
         }
 
         let stdout_log = self.config.logs_dir().join(format!("{name}-stdout.log"));
@@ -478,6 +494,74 @@ pub fn parse_ram_mb(raw: &str) -> Option<u64> {
 
 pub fn inspect_path_exists(p: &Path) -> bool {
     p.exists()
+}
+
+fn ensure_visible_window_position(avd_dir: &Path) -> Result<()> {
+    let ini_path = avd_dir.join("emulator-user.ini");
+    let raw = fs::read_to_string(&ini_path).unwrap_or_default();
+    let mut lines: Vec<String> = Vec::new();
+    let mut has_x = false;
+    let mut has_y = false;
+    let mut has_scale = false;
+
+    for line in raw.lines() {
+        if let Some((k, v)) = line.split_once('=') {
+            let key = k.trim();
+            let val = v.trim();
+            match key {
+                "window.x" => {
+                    has_x = true;
+                    let x = val.parse::<i32>().unwrap_or(80).clamp(40, 800);
+                    lines.push(format!("window.x = {x}"));
+                }
+                "window.y" => {
+                    has_y = true;
+                    let y = val.parse::<i32>().unwrap_or(40).clamp(40, 400);
+                    lines.push(format!("window.y = {y}"));
+                }
+                "window.scale" => {
+                    has_scale = true;
+                    lines.push(format!("window.scale = {val}"));
+                }
+                _ => lines.push(line.to_string()),
+            }
+        } else if !line.trim().is_empty() {
+            lines.push(line.to_string());
+        }
+    }
+
+    if !has_x {
+        lines.push("window.x = 80".to_string());
+    }
+    if !has_y {
+        lines.push("window.y = 40".to_string());
+    }
+    if !has_scale {
+        lines.push("window.scale = -1.000000".to_string());
+    }
+
+    fs::write(ini_path, format!("{}\n", lines.join("\n")))?;
+    Ok(())
+}
+
+fn clear_stale_crashpad_db(tmp_dir: &Path) {
+    if sample_emulator_processes().map(|p| !p.is_empty()).unwrap_or(true) {
+        return;
+    }
+    let crash_root = tmp_dir.join("AndroidEmulator");
+    let Ok(entries) = fs::read_dir(&crash_root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with("emu-crash-")
+        {
+            let _ = fs::remove_dir_all(path);
+        }
+    }
 }
 
 #[cfg(test)]

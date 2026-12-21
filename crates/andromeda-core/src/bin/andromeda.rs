@@ -1,5 +1,6 @@
 use std::env;
 use std::fs;
+use std::io::{self, BufRead};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::thread;
@@ -43,6 +44,8 @@ fn run() -> Result<()> {
             Ok(())
         }
         "smoke" => cmd_smoke(&runtime, &cfg, &adb, &args[1..]),
+        "start" => cmd_start(&runtime, &adb, &args[1..]),
+        "optimize" => cmd_optimize(&runtime, &adb, &args[1..]),
         "bench" => cmd_bench(&runtime, &adb, &args[1..]),
         other => Err(andromeda_core::error::AndromedaError::Config(format!(
             "Unknown command '{other}'. Run --help for usage."
@@ -56,10 +59,12 @@ fn print_help() {
          Usage:\n\
          \tandromeda doctor\n\
          \tandromeda list\n\
-         \tandromeda create <name> [--model pixel_9] [--ram 1536] [--cores 2] [--api 34] [--disk 2048]\n\
+         \tandromeda create <name> [--model pixel_9] [--ram 1536|2048] [--cores 4] [--api 34|35] [--flavor default|google_apis|google_apis_playstore] [--disk 2048]\n\
          \tandromeda delete <name>\n\
-         \tandromeda smoke <name> --apk <path> --pkg <package> [--activity <comp>] [--windowed]\n\
-         \tandromeda bench <name> [--windowed]"
+         \tandromeda start <name> [--headless] [--snapshot] [--ignore-guardrail]\n\
+         \tandromeda optimize <name> [--pause-playstore] [--ignore-guardrail]\n\
+         \tandromeda smoke <name> --apk <path> --pkg <package> [--activity <comp>] [--windowed] [--ignore-guardrail]\n\
+         \tandromeda bench <name> [--windowed] [--ignore-guardrail]"
     );
 }
 
@@ -109,6 +114,7 @@ fn cmd_create(runtime: &AvdRuntime, cfg: &AndromedaConfig, args: &[String]) -> R
         name: name.clone(),
         device_model: cfg.defaults.device_model.clone(),
         api_level: cfg.defaults.api_level,
+        flavor: cfg.defaults.flavor.clone(),
         ram_mb: 1536,
         cores: 4,
         disk_mb: 2048,
@@ -116,6 +122,7 @@ fn cmd_create(runtime: &AvdRuntime, cfg: &AndromedaConfig, args: &[String]) -> R
         lean_peripherals: true,
     };
 
+    let mut ram_explicit = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -123,10 +130,15 @@ fn cmd_create(runtime: &AvdRuntime, cfg: &AndromedaConfig, args: &[String]) -> R
                 spec.device_model = args[i + 1].clone();
                 i += 2;
             }
+            "--flavor" if i + 1 < args.len() => {
+                spec.flavor = args[i + 1].clone();
+                i += 2;
+            }
             "--ram" if i + 1 < args.len() => {
                 spec.ram_mb = args[i + 1].parse().map_err(|_| {
                     andromeda_core::error::AndromedaError::Config("Invalid --ram value".into())
                 })?;
+                ram_explicit = true;
                 i += 2;
             }
             "--cores" if i + 1 < args.len() => {
@@ -153,6 +165,11 @@ fn cmd_create(runtime: &AvdRuntime, cfg: &AndromedaConfig, args: &[String]) -> R
                 )));
             }
         }
+    }
+
+    if !ram_explicit && spec.flavor != "default" {
+        // Google Play Services / Play Store images hit zram swap thrashing below 2048 MB.
+        spec.ram_mb = 2048;
     }
 
     let info = runtime.create_device(&spec)?;
@@ -312,6 +329,116 @@ fn cmd_smoke(
     );
 
     smoke_result
+}
+
+fn cmd_start(runtime: &AvdRuntime, adb: &AdbClient, args: &[String]) -> Result<()> {
+    let name = args.first().ok_or_else(|| {
+        andromeda_core::error::AndromedaError::Config(
+            "Usage: andromeda start <name> [--headless] [--snapshot] [--ignore-guardrail]".into(),
+        )
+    })?;
+    let headless = args.iter().any(|a| a == "--headless");
+    let snapshot = args.iter().any(|a| a == "--snapshot");
+    let ignore_guardrail = args.iter().any(|a| a == "--ignore-guardrail");
+
+    let mut opts = StartOptions::default();
+    opts.headless = headless;
+    opts.load_snapshot = snapshot;
+    opts.save_snapshot = snapshot;
+    opts.ignore_host_guardrail = ignore_guardrail;
+
+    println!("Booting '{name}' (headless={headless}, snapshot={snapshot})...");
+    let mut running = runtime.start_device(name, &opts)?;
+    let metrics = runtime.metrics(&running)?;
+    println!(
+        "Ready on {} (pid={:?}) in {:.2}s | Host WorkingSet={:.1} MB",
+        running.serial,
+        running.pid(),
+        running.boot_duration.as_secs_f64(),
+        metrics.total_working_set_mb
+    );
+    println!("Press ENTER to shut down cleanly (or Ctrl+C)...");
+
+    let mut line = String::new();
+    let _ = io::stdin().lock().read_line(&mut line);
+
+    println!("Stopping '{name}' cleanly...");
+    let stop = runtime.stop_device(&mut running, adb)?;
+    println!(
+        "Stopped in {:.2}s | Orphans={} | DiskAfter={:.1} MB",
+        stop.shutdown_duration_ms as f64 / 1000.0,
+        stop.orphan_processes,
+        (stop.disk_bytes_after as f64) / (1024.0 * 1024.0)
+    );
+    Ok(())
+}
+
+const NON_DEV_BLOAT_PACKAGES: &[&str] = &[
+    "com.google.android.youtube",
+    "com.google.android.apps.youtube.music",
+    "com.google.android.apps.photos",
+    "com.google.android.apps.docs",
+    "com.google.android.gm",
+    "com.google.android.apps.maps",
+    "com.google.android.apps.wellbeing",
+    "com.google.android.as",
+    "com.google.android.as.oss",
+    "com.google.android.apps.messaging",
+    "com.google.android.projection.gearhead",
+    "com.google.android.marvin.talkback",
+    "com.google.android.apps.safetyhub",
+    "com.google.android.apps.restore",
+    "com.google.android.ondevicepersonalization.services",
+    "com.google.android.federatedcompute",
+    "com.google.mainline.telemetry",
+    "com.google.mainline.adservices",
+    "com.google.android.adservices.api",
+    "com.google.android.feedback",
+    "com.google.android.calendar",
+    "com.google.android.tts",
+    "com.google.android.printservice.recommendation",
+];
+
+fn cmd_optimize(runtime: &AvdRuntime, adb: &AdbClient, args: &[String]) -> Result<()> {
+    let name = args.first().ok_or_else(|| {
+        andromeda_core::error::AndromedaError::Config(
+            "Usage: andromeda optimize <name> [--pause-playstore] [--ignore-guardrail]".into(),
+        )
+    })?;
+    let pause_playstore = args.iter().any(|a| a == "--pause-playstore");
+    let ignore_guardrail = args.iter().any(|a| a == "--ignore-guardrail");
+
+    let mut opts = StartOptions::default();
+    opts.headless = true;
+    opts.ignore_host_guardrail = ignore_guardrail;
+
+    println!("Booting '{name}' headlessly to apply guest optimizations...");
+    let mut running = runtime.start_device(name, &opts)?;
+    let mut disabled = 0usize;
+    for pkg in NON_DEV_BLOAT_PACKAGES {
+        if adb.disable_package_for_user(&running.serial, pkg) {
+            disabled += 1;
+        }
+    }
+    if pause_playstore && adb.disable_package_for_user(&running.serial, "com.android.vending") {
+        disabled += 1;
+    }
+
+    let _ = adb.set_global_setting(&running.serial, "window_animation_scale", "0.5");
+    let _ = adb.set_global_setting(&running.serial, "transition_animation_scale", "0.5");
+    let _ = adb.set_global_setting(&running.serial, "animator_duration_scale", "0.5");
+    // Prevent Android 15 virtual mouse input from triggering the Stylus Handwriting mini-pill.
+    let _ = adb.set_secure_setting(&running.serial, "stylus_handwriting_enabled", "0");
+    let _ = adb.set_secure_setting(&running.serial, "show_ime_with_hard_keyboard", "1");
+
+    println!("Disabled {disabled} non-dev background packages and tuned UI animations to 0.5x.");
+    let stop = runtime.stop_device(&mut running, adb)?;
+    println!(
+        "Optimization persisted to AVD disk ({:.1} MB, Orphans={}).",
+        (stop.disk_bytes_after as f64) / (1024.0 * 1024.0),
+        stop.orphan_processes
+    );
+    Ok(())
 }
 
 fn cmd_bench(runtime: &AvdRuntime, adb: &AdbClient, args: &[String]) -> Result<()> {
