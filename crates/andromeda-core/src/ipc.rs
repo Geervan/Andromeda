@@ -163,8 +163,13 @@ impl IpcClient {
     }
 
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        self.call_as("cli", method, params)
+    }
+
+    pub fn call_as(&mut self, caller: &str, method: &str, params: Value) -> Result<Value> {
         self.next_id += 1;
-        let req = RpcRequest::new(self.next_id, method, params);
+        let mut req = RpcRequest::new(self.next_id, method, params);
+        req.caller = Some(caller.to_string());
         let line = serde_json::to_string(&req)
             .map_err(|e| AndromedaError::Runtime(format!("Serialize RPC error: {e}")))?;
         writeln!(self.writer, "{line}")?;

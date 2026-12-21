@@ -128,11 +128,53 @@ pub fn clean_tmp(cfg: &AndromedaConfig) -> Result<u64> {
         ));
     }
     let tmp = cfg.tmp_dir();
-    let bytes = dir_size_bytes(&tmp);
-    if tmp.exists() {
-        fs::remove_dir_all(&tmp)?;
+    if !tmp.exists() {
+        fs::create_dir_all(&tmp)?;
+        return Ok(0);
     }
-    fs::create_dir_all(&tmp)?;
-    Ok(bytes)
+    let freed = remove_dir_contents_best_effort(&tmp);
+    Ok(freed)
+}
+
+fn remove_dir_contents_best_effort(dir: &std::path::Path) -> u64 {
+    let mut freed = 0u64;
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            freed = freed.saturating_add(remove_dir_contents_best_effort(&path));
+            let _ = fs::remove_dir(&path);
+        } else if let Ok(meta) = fs::metadata(&path) {
+            let size = meta.len();
+            if fs::remove_file(&path).is_ok() {
+                freed = freed.saturating_add(size);
+            }
+        }
+    }
+    freed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn cleans_unlocked_tmp_files_without_removing_root() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("andromeda-tmp-test-{unique}"));
+        let sub = root.join("nested");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("a.tmp"), b"hello world").unwrap();
+        let freed = remove_dir_contents_best_effort(&root);
+        assert_eq!(freed, 11);
+        assert!(root.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
 }
 

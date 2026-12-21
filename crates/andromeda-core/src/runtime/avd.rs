@@ -419,6 +419,11 @@ impl RuntimeAdapter for AvdRuntime {
 
         let boot_duration = adb.wait_for_boot(&serial, opts.boot_timeout, || {
             if let Some(status) = guard.try_wait()? {
+                if status.success() {
+                    return Err(AndromedaError::Runtime(
+                        "Emulator window was closed before boot completed".into(),
+                    ));
+                }
                 return Err(AndromedaError::Runtime(format!(
                     "Emulator exited prematurely during boot with status {status}. Check {}",
                     stdout_log.display()

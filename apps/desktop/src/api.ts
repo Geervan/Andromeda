@@ -1,0 +1,132 @@
+import type {
+  AuditEntry,
+  DaemonEvent,
+  DeviceInfo,
+  DeviceProfilePreset,
+  DoctorReport,
+  GetResourceUsageResult,
+  ManagedDeviceView,
+  PingResult,
+  StartDeviceResult,
+  StopDeviceResult,
+  StorageReport,
+} from "@andromeda/shared";
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+export interface WorkspacePathsInfo {
+  mcp_cli_path: string;
+  daemon_bin_path: string;
+  repo_root: string;
+}
+
+export interface AndromedaConfigView {
+  paths: {
+    data_dir: string;
+    sdk_dir: string;
+    adb_path: string;
+    avd_dir: string | null;
+    tmp_dir: string | null;
+    logs_dir: string | null;
+  };
+  host_guardrails: {
+    min_host_free_ram_mb: number;
+    max_device_ram_mb: number;
+    max_device_cores: number;
+    idle_freeze_seconds: number;
+  };
+  defaults: {
+    profile: string;
+    device_model: string;
+    api_level: number;
+    flavor: string;
+    gpu_mode: string;
+    headless: boolean;
+    no_boot_anim: boolean;
+    disable_audio: boolean;
+  };
+  mcp_security: {
+    enabled_tiers: string[];
+    allow_raw_adb: boolean;
+    raw_adb_allowlist: string[];
+    audit_log_path: string;
+  };
+}
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function rpc<T = unknown>(
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<T> {
+  if (!isTauriRuntime()) {
+    throw new Error("Tauri runtime unavailable in browser preview");
+  }
+  return invoke<T>("daemon_rpc", { method, params });
+}
+
+export async function getWorkspacePaths(): Promise<WorkspacePathsInfo> {
+  if (!isTauriRuntime()) {
+    return {
+      mcp_cli_path: "d:\\Andromeda\\packages\\mcp\\dist\\src\\cli.js",
+      daemon_bin_path: "d:\\Andromeda\\target\\debug\\andromed.exe",
+      repo_root: "d:\\Andromeda",
+    };
+  }
+  return invoke<WorkspacePathsInfo>("get_workspace_paths");
+}
+
+export async function subscribeDaemonEvents(
+  handler: (event: DaemonEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<DaemonEvent>("andromeda://daemon-event", (ev) => {
+    handler(ev.payload);
+  });
+}
+
+export const desktopApi = {
+  ping: () => rpc<PingResult>("ping"),
+  getDoctor: () => rpc<DoctorReport>("get_doctor"),
+  getConfig: () => rpc<AndromedaConfigView>("get_config"),
+  listProfiles: () => rpc<DeviceProfilePreset[]>("list_profiles"),
+  listDevices: () => rpc<ManagedDeviceView[]>("list_devices"),
+  createDevice: (params: {
+    name: string;
+    profile?: string;
+    model?: string;
+    api_level?: number;
+    flavor?: string;
+    ram_mb?: number;
+    cores?: number;
+    disk_mb?: number;
+  }) => rpc<DeviceInfo>("create_device", params),
+  deleteDevice: (name: string) => rpc<{ deleted: string }>("delete_device", { name }),
+  startDevice: (params: {
+    name: string;
+    headless?: boolean;
+    snapshot?: boolean;
+    ignore_guardrail?: boolean;
+    playstore_enabled?: boolean;
+  }) => rpc<StartDeviceResult>("start_device", params),
+  stopDevice: (name: string, preserveSnapshot = false) =>
+    rpc<StopDeviceResult>("stop_device", { name, preserve_snapshot: preserveSnapshot }),
+  freezeDevice: (name: string) => rpc<StopDeviceResult>("freeze_device", { name }),
+  setPlaystoreEnabled: (name: string, enabled: boolean) =>
+    rpc<{ name: string; playstore_enabled: boolean }>("set_playstore_enabled", {
+      name,
+      enabled,
+    }),
+  getResourceUsage: (name?: string) =>
+    rpc<GetResourceUsageResult>("get_resource_usage", name ? { name } : {}),
+  inspectStorage: () => rpc<StorageReport>("inspect_storage"),
+  pruneSnapshots: (name?: string) =>
+    rpc<{ pruned_bytes: number }>("prune_snapshots", name ? { name } : {}),
+  cleanTmp: () => rpc<{ freed_bytes: number }>("clean_tmp"),
+  getAuditLog: (limit = 40) => rpc<AuditEntry[]>("get_audit_log", { limit }),
+};
+

@@ -29,11 +29,19 @@ pub enum DeviceLifecycleState {
     Frozen,
 }
 
+struct ActiveRecording {
+    child: std::process::Child,
+    serial: String,
+    remote_path: String,
+    started_at: Instant,
+}
+
 struct ManagedEntry {
     state: DeviceLifecycleState,
     running: Option<RunningDevice>,
     last_activity: Instant,
     start_opts: StartOptions,
+    recording: Option<ActiveRecording>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -86,11 +94,12 @@ impl DaemonState {
                 if state.shutdown.load(Ordering::SeqCst) {
                     break;
                 }
-                std::thread::sleep(Duration::from_secs(5));
+                std::thread::sleep(Duration::from_secs(3));
                 tick += 1;
 
+                state.reap_exited_devices();
                 state.check_idle_freeze();
-                if tick % 2 == 0 {
+                if tick % 3 == 0 {
                     state.publish_live_metrics();
                 }
             }
@@ -112,6 +121,40 @@ impl DaemonState {
         let (tx, rx) = mpsc::channel();
         self.subscribers.lock().unwrap().push(tx);
         rx
+    }
+
+    fn reap_exited_devices(&self) {
+        let mut transitioned: Vec<(String, DeviceLifecycleState)> = Vec::new();
+        {
+            let mut map = self.inner.lock().unwrap();
+            for (name, entry) in map.iter_mut() {
+                if entry.state == DeviceLifecycleState::Running {
+                    let exited = entry
+                        .running
+                        .as_mut()
+                        .map(|r| r.has_exited())
+                        .unwrap_or(false);
+                    if exited {
+                        entry.running = None;
+                        entry.recording = None;
+                        let next = if self.runtime.has_quickboot_snapshot(name) {
+                            DeviceLifecycleState::Frozen
+                        } else {
+                            DeviceLifecycleState::Stopped
+                        };
+                        entry.state = next;
+                        transitioned.push((name.clone(), next));
+                    }
+                }
+            }
+        }
+        for (name, next) in transitioned {
+            self.emit_event(
+                "device_state_changed",
+                Some(&name),
+                json!({ "state": next, "reason": "window_closed" }),
+            );
+        }
     }
 
     fn check_idle_freeze(&self) {
@@ -238,7 +281,18 @@ impl DaemonState {
                 let headless = params.get("headless").and_then(|v| v.as_bool()).unwrap_or(self.config.defaults.headless);
                 let snapshot = params.get("snapshot").and_then(|v| v.as_bool()).unwrap_or(true);
                 let ignore_guardrail = params.get("ignore_guardrail").and_then(|v| v.as_bool()).unwrap_or(false);
-                self.start_device(caller, &name, headless, snapshot, ignore_guardrail)
+                let playstore_enabled = params.get("playstore_enabled").and_then(|v| v.as_bool());
+                let res = self.start_device(caller, &name, headless, snapshot, ignore_guardrail)?;
+                if let Some(enabled) = playstore_enabled {
+                    if let Some(serial) = res.get("serial").and_then(|v| v.as_str()) {
+                        if enabled {
+                            let _ = self.adb.enable_package_for_user(serial, "com.android.vending");
+                        } else {
+                            let _ = self.adb.disable_package_for_user(serial, "com.android.vending");
+                        }
+                    }
+                }
+                Ok(res)
             }
             "stop_device" => {
                 let name = req_str(&params, "name")?;
@@ -333,6 +387,15 @@ impl DaemonState {
                 self.adb.tap(&serial, x, y)?;
                 Ok(json!({ "tapped": [x, y] }))
             }
+            "long_press" => {
+                let name = req_str(&params, "name")?;
+                let x = req_u32(&params, "x")?;
+                let y = req_u32(&params, "y")?;
+                let duration_ms = params.get("duration_ms").and_then(|v| v.as_u64()).unwrap_or(800) as u32;
+                let serial = self.ensure_awake(&name)?;
+                self.adb.long_press(&serial, x, y, duration_ms)?;
+                Ok(json!({ "long_pressed": [x, y], "duration_ms": duration_ms }))
+            }
             "swipe" => {
                 let name = req_str(&params, "name")?;
                 let x1 = req_u32(&params, "x1")?;
@@ -362,9 +425,17 @@ impl DaemonState {
                 let name = req_str(&params, "name")?;
                 let tail = params.get("tail").and_then(|v| v.as_u64()).unwrap_or(100).min(1000) as usize;
                 let tag = params.get("tag").and_then(|v| v.as_str());
+                let package = params.get("package").and_then(|v| v.as_str());
+                let level = params.get("level").and_then(|v| v.as_str());
                 let serial = self.ensure_awake(&name)?;
-                let logs = self.adb.get_logs(&serial, tail, tag)?;
+                let logs = self.adb.get_logs_filtered(&serial, tail, tag, package, level)?;
                 Ok(json!({ "logs": logs }))
+            }
+            "clear_logs" => {
+                let name = req_str(&params, "name")?;
+                let serial = self.ensure_awake(&name)?;
+                self.adb.clear_logs(&serial)?;
+                Ok(json!({ "cleared": true }))
             }
             "get_crash_logs" => {
                 let name = req_str(&params, "name")?;
@@ -372,6 +443,86 @@ impl DaemonState {
                 let serial = self.ensure_awake(&name)?;
                 let logs = self.adb.get_crash_logs(&serial, tail)?;
                 Ok(json!({ "logs": logs }))
+            }
+            "get_current_activity" => {
+                let name = req_str(&params, "name")?;
+                let serial = self.ensure_awake(&name)?;
+                self.adb.get_current_activity(&serial)
+            }
+            "get_app_info" => {
+                let name = req_str(&params, "name")?;
+                let package = req_str(&params, "package")?;
+                let serial = self.ensure_awake(&name)?;
+                self.adb.get_app_info(&serial, &package)
+            }
+            "get_gfx_info" => {
+                let name = req_str(&params, "name")?;
+                let package = req_str(&params, "package")?;
+                let serial = self.ensure_awake(&name)?;
+                self.adb.get_gfx_info(&serial, &package)
+            }
+            "clear_app_data" => {
+                let name = req_str(&params, "name")?;
+                let package = req_str(&params, "package")?;
+                let serial = self.ensure_awake(&name)?;
+                let out = self.adb.clear_app_data(&serial, &package)?;
+                Ok(json!({ "package": package, "output": out }))
+            }
+            "open_url" => {
+                let name = req_str(&params, "name")?;
+                let url = req_str(&params, "url")?;
+                let package = params.get("package").and_then(|v| v.as_str());
+                let serial = self.ensure_awake(&name)?;
+                let out = self.adb.open_url(&serial, &url, package)?;
+                Ok(json!({ "url": url, "output": out }))
+            }
+            "set_app_permission" => {
+                let name = req_str(&params, "name")?;
+                let package = req_str(&params, "package")?;
+                let permission = req_str(&params, "permission")?;
+                let granted = params
+                    .get("granted")
+                    .and_then(|v| v.as_bool())
+                    .ok_or_else(|| AndromedaError::Config("Missing required bool param 'granted'".into()))?;
+                let serial = self.ensure_awake(&name)?;
+                self.adb.set_app_permission(&serial, &package, &permission, granted)?;
+                Ok(json!({ "package": package, "permission": permission, "granted": granted }))
+            }
+            "set_orientation" => {
+                let name = req_str(&params, "name")?;
+                let mode = req_str(&params, "mode")?;
+                let serial = self.ensure_awake(&name)?;
+                self.adb.set_orientation(&serial, &mode)?;
+                Ok(json!({ "name": name, "orientation": mode }))
+            }
+            "set_dark_mode" => {
+                let name = req_str(&params, "name")?;
+                let mode = req_str(&params, "mode")?;
+                let serial = self.ensure_awake(&name)?;
+                let out = self.adb.set_dark_mode(&serial, &mode)?;
+                Ok(json!({ "name": name, "dark_mode": mode, "output": out }))
+            }
+            "set_animation_scale" => {
+                let name = req_str(&params, "name")?;
+                let scale = params
+                    .get("scale")
+                    .and_then(|v| v.as_f64())
+                    .ok_or_else(|| AndromedaError::Config("Missing required numeric param 'scale'".into()))?;
+                let serial = self.ensure_awake(&name)?;
+                self.adb.set_animation_scale(&serial, scale)?;
+                Ok(json!({ "name": name, "animation_scale": scale }))
+            }
+            "start_screen_recording" => {
+                let name = req_str(&params, "name")?;
+                let max_seconds = params.get("max_seconds").and_then(|v| v.as_u64()).unwrap_or(15) as u32;
+                let size = params.get("size").and_then(|v| v.as_str()).map(ToString::to_string);
+                let bit_rate = params.get("bit_rate").and_then(|v| v.as_u64()).map(|v| v as u32);
+                self.start_screen_recording(&name, max_seconds, size.as_deref(), bit_rate)
+            }
+            "stop_screen_recording" => {
+                let name = req_str(&params, "name")?;
+                let out_path = params.get("out_path").and_then(|v| v.as_str()).map(PathBuf::from);
+                self.stop_screen_recording(&name, out_path)
             }
             "get_resource_usage" => {
                 let host = host_memory()?;
@@ -594,6 +745,7 @@ impl DaemonState {
                     running: None,
                     last_activity: Instant::now(),
                     start_opts: opts.clone(),
+                    recording: None,
                 },
             );
             opts
@@ -648,11 +800,12 @@ impl DaemonState {
     }
 
     fn stop_device(&self, _caller: &str, name: &str, preserve_snapshot: bool) -> Result<Value> {
-        let mut running = {
+        let (mut running, stale_rec) = {
             let mut map = self.inner.lock().unwrap();
             let entry = map.get_mut(name).ok_or_else(|| {
                 AndromedaError::Runtime(format!("Device '{name}' is not running"))
             })?;
+            let rec = entry.recording.take();
             let Some(mut r) = entry.running.take() else {
                 entry.state = if self.runtime.has_quickboot_snapshot(name) && preserve_snapshot {
                     DeviceLifecycleState::Frozen
@@ -667,8 +820,13 @@ impl DaemonState {
             } else {
                 DeviceLifecycleState::Stopped
             };
-            r
+            (r, rec)
         };
+
+        if let Some(mut rec) = stale_rec {
+            let _ = rec.child.kill();
+            let _ = rec.child.wait();
+        }
 
         let report = self.runtime.stop_device(&mut running, &self.adb)?;
         let next_state = if preserve_snapshot && self.runtime.has_quickboot_snapshot(name) {
@@ -736,6 +894,75 @@ impl DaemonState {
             .map(ToString::to_string)
             .ok_or_else(|| AndromedaError::Runtime("Woke device missing serial".into()))
     }
+
+    fn start_screen_recording(
+        &self,
+        name: &str,
+        max_seconds: u32,
+        size: Option<&str>,
+        bit_rate: Option<u32>,
+    ) -> Result<Value> {
+        let serial = self.ensure_awake(name)?;
+        {
+            let map = self.inner.lock().unwrap();
+            if let Some(entry) = map.get(name) {
+                if entry.recording.is_some() {
+                    return Err(AndromedaError::Runtime(format!(
+                        "Screen recording already in progress for '{name}'"
+                    )));
+                }
+            }
+        }
+        let remote_path = format!("/data/local/tmp/andromeda_rec_{}.mp4", now_ms());
+        let child = self
+            .adb
+            .spawn_screen_record(&serial, &remote_path, max_seconds, size, bit_rate)?;
+
+        let mut map = self.inner.lock().unwrap();
+        let entry = map.get_mut(name).ok_or_else(|| {
+            AndromedaError::Runtime(format!("Device '{name}' is not running"))
+        })?;
+        entry.last_activity = Instant::now();
+        entry.recording = Some(ActiveRecording {
+            child,
+            serial,
+            remote_path: remote_path.clone(),
+            started_at: Instant::now(),
+        });
+        Ok(json!({
+            "name": name,
+            "recording": true,
+            "max_seconds": max_seconds.clamp(1, 60),
+            "remote_path": remote_path,
+        }))
+    }
+
+    fn stop_screen_recording(&self, name: &str, out_path: Option<PathBuf>) -> Result<Value> {
+        let mut rec = {
+            let mut map = self.inner.lock().unwrap();
+            let entry = map.get_mut(name).ok_or_else(|| {
+                AndromedaError::Runtime(format!("Device '{name}' is not running"))
+            })?;
+            entry.last_activity = Instant::now();
+            entry.recording.take().ok_or_else(|| {
+                AndromedaError::Runtime(format!("No active screen recording for '{name}'"))
+            })?
+        };
+        let local_path = out_path
+            .unwrap_or_else(|| self.config.logs_dir().join(format!("{name}-{}.mp4", now_ms())));
+        let bytes = self.adb.stop_and_pull_screen_record(
+            &rec.serial,
+            &mut rec.child,
+            &rec.remote_path,
+            &local_path,
+        )?;
+        Ok(json!({
+            "name": name,
+            "path": local_path,
+            "bytes": bytes,
+            "duration_ms": rec.started_at.elapsed().as_millis() as u64,
+        }))
+    }
 }
 
 fn method_tier(method: &str) -> CapabilityTier {
@@ -751,6 +978,9 @@ fn method_tier(method: &str) -> CapabilityTier {
         | "get_ui_hierarchy"
         | "get_logs"
         | "get_crash_logs"
+        | "get_current_activity"
+        | "get_app_info"
+        | "get_gfx_info"
         | "get_resource_usage"
         | "inspect_storage"
         | "get_audit_log"

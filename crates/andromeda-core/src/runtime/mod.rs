@@ -76,6 +76,13 @@ impl RunningDevice {
     pub fn pid(&self) -> Option<u32> {
         self.guard.as_ref().map(|g| g.pid())
     }
+
+    pub fn has_exited(&mut self) -> bool {
+        self.guard
+            .as_mut()
+            .and_then(|g| g.try_wait().ok().flatten())
+            .is_some()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
