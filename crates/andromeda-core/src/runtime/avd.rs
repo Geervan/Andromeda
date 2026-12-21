@@ -1,0 +1,494 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::adb::AdbClient;
+use crate::config::AndromedaConfig;
+use crate::error::{AndromedaError, Result};
+use crate::resources::{
+    collect_runtime_metrics, dir_size_bytes, enforce_host_memory_floor, host_memory,
+    sample_emulator_processes, RuntimeMetrics,
+};
+use crate::runtime::{
+    DeviceInfo, DeviceSpec, DoctorReport, RunningDevice, RuntimeAdapter, StopReport,
+};
+use crate::supervisor::{clear_stale_avd_locks, ProcessGuard};
+
+pub struct AvdRuntime {
+    config: AndromedaConfig,
+}
+
+impl AvdRuntime {
+    pub fn new(config: AndromedaConfig) -> Result<Self> {
+        config.validate()?;
+        config.ensure_data_dirs()?;
+        Ok(Self { config })
+    }
+
+    pub fn config(&self) -> &AndromedaConfig {
+        &self.config
+    }
+
+    fn avd_subdir(&self, name: &str) -> PathBuf {
+        self.config.avd_dir().join(format!("{name}.avd"))
+    }
+
+    fn avd_root_ini(&self, name: &str) -> PathBuf {
+        self.config.avd_dir().join(format!("{name}.ini"))
+    }
+
+    fn apply_env(&self, cmd: &mut Command) {
+        for (k, v) in self.config.child_env() {
+            cmd.env(k, v);
+        }
+    }
+
+    fn read_avd_config_ini(&self, name: &str) -> Result<BTreeMap<String, String>> {
+        let cfg_path = self.avd_subdir(name).join("config.ini");
+        if !cfg_path.exists() {
+            return Err(AndromedaError::Runtime(format!(
+                "AVD config not found at {}",
+                cfg_path.display()
+            )));
+        }
+        let raw = fs::read_to_string(&cfg_path)?;
+        let mut map = BTreeMap::new();
+        for line in raw.lines() {
+            if let Some((k, v)) = line.split_once('=') {
+                map.insert(k.trim().to_string(), v.trim().to_string());
+            }
+        }
+        Ok(map)
+    }
+
+    fn patch_avd_config_ini(&self, name: &str, spec: &DeviceSpec) -> Result<()> {
+        let cfg_path = self.avd_subdir(name).join("config.ini");
+        let mut map = self.read_avd_config_ini(name)?;
+
+        map.insert("hw.ramSize".to_string(), format!("{}M", spec.ram_mb));
+        map.insert("hw.cpu.ncore".to_string(), spec.cores.to_string());
+        map.insert("hw.gpu.enabled".to_string(), "yes".to_string());
+        map.insert("hw.gpu.mode".to_string(), spec.gpu_mode.clone());
+        map.insert("showDeviceFrame".to_string(), "no".to_string());
+        map.insert("userdata.useQcow2".to_string(), "yes".to_string());
+        map.insert(
+            "disk.dataPartition.size".to_string(),
+            format!("{}M", spec.disk_mb),
+        );
+        map.insert("sdcard.size".to_string(), "256M".to_string());
+
+        if spec.lean_peripherals {
+            for (k, v) in [
+                ("hw.audioInput", "no"),
+                ("hw.audioOutput", "no"),
+                ("hw.camera.back", "none"),
+                ("hw.camera.front", "none"),
+                ("hw.gsmModem", "no"),
+                ("hw.gps", "no"),
+                ("hw.sensors.humidity", "no"),
+                ("hw.sensors.temperature", "no"),
+                ("hw.sensors.pressure", "no"),
+                ("hw.sensors.magnetic_field", "no"),
+                ("hw.sensors.magnetic_field_uncalibrated", "no"),
+                ("hw.sensors.light", "no"),
+                ("hw.sensors.proximity", "no"),
+            ] {
+                map.insert(k.to_string(), v.to_string());
+            }
+        }
+
+        let mut out = String::new();
+        for (k, v) in map {
+            out.push_str(&format!("{k}={v}\n"));
+        }
+        fs::write(cfg_path, out)?;
+        Ok(())
+    }
+
+    fn system_image_package(api_level: u32) -> String {
+        format!("system-images;android-{api_level};default;x86_64")
+    }
+}
+
+impl RuntimeAdapter for AvdRuntime {
+    fn doctor(&self) -> Result<DoctorReport> {
+        let mut ver_cmd = Command::new(self.config.emulator_exe());
+        self.apply_env(&mut ver_cmd);
+        let ver_out = ver_cmd.arg("-version").output()?;
+        let emulator_version = String::from_utf8_lossy(&ver_out.stdout)
+            .lines()
+            .next()
+            .unwrap_or("unknown")
+            .trim()
+            .to_string();
+
+        let checker = self.config.paths.sdk_dir.join("emulator").join(if cfg!(windows) {
+            "emulator-check.exe"
+        } else {
+            "emulator-check"
+        });
+        let accel_status = if checker.exists() {
+            let mut chk = Command::new(checker);
+            self.apply_env(&mut chk);
+            let out = chk.arg("accel").output()?;
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && *l != "accel:" && *l != "accel" && *l != "0")
+                .collect::<Vec<_>>()
+                .join(" ")
+        } else {
+            "emulator-check binary missing".to_string()
+        };
+
+        let mut list_cmd = Command::new(self.config.emulator_exe());
+        self.apply_env(&mut list_cmd);
+        let list_out = list_cmd.arg("-list-avds").output()?;
+        let available_avds = String::from_utf8_lossy(&list_out.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(ToString::to_string)
+            .collect();
+
+        Ok(DoctorReport {
+            sdk_dir: self.config.paths.sdk_dir.clone(),
+            adb_path: self.config.paths.adb_path.clone(),
+            emulator_version,
+            accel_status,
+            host_memory: host_memory()?,
+            available_avds,
+        })
+    }
+
+    fn list_devices(&self) -> Result<Vec<DeviceInfo>> {
+        let avd_root = self.config.avd_dir();
+        let Ok(entries) = fs::read_dir(&avd_root) else {
+            return Ok(Vec::new());
+        };
+        let mut devices = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let Some(folder) = path.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let Some(name) = folder.strip_suffix(".avd") else {
+                continue;
+            };
+            let cfg = self.read_avd_config_ini(name).ok();
+            let device_model = cfg
+                .as_ref()
+                .and_then(|m| m.get("hw.device.name").cloned());
+            let ram_mb = cfg
+                .as_ref()
+                .and_then(|m| m.get("hw.ramSize"))
+                .and_then(|s| parse_ram_mb(s));
+            let api_level = fs::read_to_string(self.avd_root_ini(name))
+                .ok()
+                .and_then(|ini| {
+                    ini.lines()
+                        .find_map(|l| l.strip_prefix("target=android-"))
+                        .and_then(|n| n.trim().parse::<u32>().ok())
+                });
+            devices.push(DeviceInfo {
+                name: name.to_string(),
+                path: path.clone(),
+                api_level,
+                device_model,
+                ram_mb,
+                disk_bytes: dir_size_bytes(&path),
+            });
+        }
+        devices.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(devices)
+    }
+
+    fn create_device(&self, spec: &DeviceSpec) -> Result<DeviceInfo> {
+        if spec.ram_mb > self.config.host_guardrails.max_device_ram_mb {
+            return Err(AndromedaError::Guardrail(format!(
+                "Requested RAM ({} MB) exceeds max_device_ram_mb ({} MB)",
+                spec.ram_mb, self.config.host_guardrails.max_device_ram_mb
+            )));
+        }
+        if spec.cores > self.config.host_guardrails.max_device_cores {
+            return Err(AndromedaError::Guardrail(format!(
+                "Requested CPU cores ({}) exceeds max_device_cores ({})",
+                spec.cores, self.config.host_guardrails.max_device_cores
+            )));
+        }
+
+        let pkg = Self::system_image_package(spec.api_level);
+        let avdmanager = self.config.avdmanager_bin();
+        if !avdmanager.exists() {
+            return Err(AndromedaError::SdkNotFound(format!(
+                "avdmanager not found at {}",
+                avdmanager.display()
+            )));
+        }
+
+        let mut cmd = if cfg!(windows) {
+            let mut c = Command::new("cmd");
+            c.args([
+                "/C",
+                &avdmanager.to_string_lossy(),
+                "create",
+                "avd",
+                "-n",
+                &spec.name,
+                "-k",
+                &pkg,
+                "-d",
+                &spec.device_model,
+                "--force",
+            ]);
+            c
+        } else {
+            let mut c = Command::new(&avdmanager);
+            c.args([
+                "create",
+                "avd",
+                "-n",
+                &spec.name,
+                "-k",
+                &pkg,
+                "-d",
+                &spec.device_model,
+                "--force",
+            ]);
+            c
+        };
+
+        self.apply_env(&mut cmd);
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        let mut child = cmd.spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(b"no\n");
+        }
+        let output = child.wait_with_output()?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            return Err(AndromedaError::Runtime(format!(
+                "avdmanager create failed: {} {}",
+                stderr.trim(),
+                stdout.trim()
+            )));
+        }
+
+        self.patch_avd_config_ini(&spec.name, spec)?;
+        let path = self.avd_subdir(&spec.name);
+        Ok(DeviceInfo {
+            name: spec.name.clone(),
+            path: path.clone(),
+            api_level: Some(spec.api_level),
+            device_model: Some(spec.device_model.clone()),
+            ram_mb: Some(spec.ram_mb),
+            disk_bytes: dir_size_bytes(&path),
+        })
+    }
+
+    fn delete_device(&self, name: &str) -> Result<()> {
+        let dir = self.avd_subdir(name);
+        let ini = self.avd_root_ini(name);
+        if dir.exists() {
+            fs::remove_dir_all(&dir)?;
+        }
+        if ini.exists() {
+            fs::remove_file(&ini)?;
+        }
+        Ok(())
+    }
+
+    fn start_device(&self, name: &str, opts: &super::StartOptions) -> Result<RunningDevice> {
+        let avd_dir = self.avd_subdir(name);
+        if !avd_dir.exists() {
+            return Err(AndromedaError::Runtime(format!(
+                "AVD '{}' does not exist under {}",
+                name,
+                self.config.avd_dir().display()
+            )));
+        }
+
+        let cfg = self.read_avd_config_ini(name)?;
+        let configured_ram = cfg
+            .get("hw.ramSize")
+            .and_then(|s| parse_ram_mb(s))
+            .unwrap_or(1536)
+            .min(self.config.host_guardrails.max_device_ram_mb);
+        let configured_cores = cfg
+            .get("hw.cpu.ncore")
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(2)
+            .min(self.config.host_guardrails.max_device_cores);
+        let gpu_mode = cfg
+            .get("hw.gpu.mode")
+            .cloned()
+            .unwrap_or_else(|| self.config.defaults.gpu_mode.clone());
+
+        if !opts.ignore_host_guardrail {
+            enforce_host_memory_floor(
+                self.config.host_guardrails.min_host_free_ram_mb,
+                configured_ram,
+            )?;
+        } else if let Err(warn) = enforce_host_memory_floor(
+            self.config.host_guardrails.min_host_free_ram_mb,
+            configured_ram,
+        ) {
+            eprintln!("Warning (--ignore-guardrail): {warn}");
+        }
+        let _ = clear_stale_avd_locks(&avd_dir)?;
+
+        let mut cmd = Command::new(self.config.emulator_exe());
+        self.apply_env(&mut cmd);
+        cmd.args([
+            "-avd",
+            name,
+            "-port",
+            &opts.port.to_string(),
+            "-memory",
+            &configured_ram.to_string(),
+            "-cores",
+            &configured_cores.to_string(),
+            "-gpu",
+            &gpu_mode,
+        ]);
+
+        if opts.headless {
+            cmd.arg("-no-window");
+        }
+        if opts.no_boot_anim {
+            cmd.arg("-no-boot-anim");
+        }
+        if opts.disable_audio {
+            cmd.arg("-no-audio");
+        }
+        if !opts.load_snapshot && !opts.save_snapshot {
+            cmd.arg("-no-snapshot");
+        } else {
+            if !opts.load_snapshot {
+                cmd.arg("-no-snapshot-load");
+            }
+            if !opts.save_snapshot {
+                cmd.arg("-no-snapshot-save");
+            }
+        }
+
+        let stdout_log = self.config.logs_dir().join(format!("{name}-stdout.log"));
+        let stderr_log = self.config.logs_dir().join(format!("{name}-stderr.log"));
+        let mut guard = ProcessGuard::spawn_supervised(cmd, &stdout_log, &stderr_log)?;
+
+        let serial = format!("emulator-{}", opts.port);
+        let adb = AdbClient::new(self.config.paths.adb_path.clone(), self.config.child_env());
+        adb.start_server()?;
+
+        let boot_duration = adb.wait_for_boot(&serial, opts.boot_timeout, || {
+            if let Some(status) = guard.try_wait()? {
+                return Err(AndromedaError::Runtime(format!(
+                    "Emulator exited prematurely during boot with status {status}. Check {}",
+                    stdout_log.display()
+                )));
+            }
+            Ok(())
+        })?;
+
+        Ok(RunningDevice {
+            name: name.to_string(),
+            serial,
+            port: opts.port,
+            avd_dir,
+            save_snapshot: opts.save_snapshot,
+            boot_duration,
+            stdout_log,
+            stderr_log,
+            guard: Some(guard),
+        })
+    }
+
+    fn stop_device(&self, running: &mut RunningDevice, adb: &AdbClient) -> Result<StopReport> {
+        let start = Instant::now();
+        let _ = adb.emu_kill(&running.serial);
+
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            if let Some(guard) = running.guard.as_mut() {
+                if guard.try_wait()?.is_some() && sample_emulator_processes()?.is_empty() {
+                    break;
+                }
+            } else if sample_emulator_processes()?.is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+
+        if let Some(mut guard) = running.guard.take() {
+            guard.terminate()?;
+        }
+
+        // Wait briefly for OS process table cleanup after Job termination.
+        let mut orphans = sample_emulator_processes()?.len();
+        if orphans > 0 {
+            thread::sleep(Duration::from_millis(500));
+            orphans = sample_emulator_processes()?.len();
+        }
+        if orphans == 0 {
+            let _ = clear_stale_avd_locks(&running.avd_dir);
+            if !running.save_snapshot {
+                let default_snap = running.avd_dir.join("snapshots").join("default_boot");
+                if default_snap.exists() {
+                    let _ = fs::remove_dir_all(&default_snap);
+                }
+            }
+        }
+
+        Ok(StopReport {
+            shutdown_duration_ms: start.elapsed().as_millis() as u64,
+            orphan_processes: orphans,
+            disk_bytes_after: dir_size_bytes(&running.avd_dir),
+        })
+    }
+
+    fn metrics(&self, running: &RunningDevice) -> Result<RuntimeMetrics> {
+        collect_runtime_metrics(&running.avd_dir)
+    }
+}
+
+pub fn parse_ram_mb(raw: &str) -> Option<u64> {
+    let s = raw.trim().to_ascii_uppercase();
+    if let Some(gb) = s.strip_suffix('G') {
+        return gb.trim().parse::<u64>().ok().map(|v| v * 1024);
+    }
+    if let Some(mb) = s.strip_suffix("MB") {
+        return mb.trim().parse::<u64>().ok();
+    }
+    if let Some(mb) = s.strip_suffix('M') {
+        return mb.trim().parse::<u64>().ok();
+    }
+    s.parse::<u64>().ok()
+}
+
+pub fn inspect_path_exists(p: &Path) -> bool {
+    p.exists()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_avd_ram_units() {
+        assert_eq!(parse_ram_mb("2G"), Some(2048));
+        assert_eq!(parse_ram_mb("1536M"), Some(1536));
+        assert_eq!(parse_ram_mb("1536MB"), Some(1536));
+        assert_eq!(parse_ram_mb("1536"), Some(1536));
+    }
+}

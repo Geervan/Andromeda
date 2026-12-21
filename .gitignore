@@ -1,0 +1,29 @@
+# Build artifacts & dependencies
+/target/
+**/target/
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+tests/fixtures/*/dist/
+
+# Local data, SDKs, AVDs & logs (never commit runtime images or device state)
+.andromeda/
+andromeda.toml
+*.log
+*.img
+*.qcow2
+*.raw
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Keep project docs/notes local until public release
+README.md
+/docs/
+andromeda.toml.example
+
