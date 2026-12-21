@@ -7,8 +7,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use andromeda_core::adb::AdbClient;
-use andromeda_core::config::AndromedaConfig;
+use andromeda_core::config::{find_profile, AndromedaConfig, DEVICE_PROFILES};
 use andromeda_core::error::Result;
+use andromeda_core::ipc::{default_endpoint, IpcClient};
 use andromeda_core::runtime::avd::AvdRuntime;
 use andromeda_core::runtime::{DeviceSpec, RuntimeAdapter, StartOptions};
 
@@ -33,6 +34,15 @@ fn run() -> Result<()> {
 
     match args[0].as_str() {
         "doctor" => cmd_doctor(&runtime, &cfg),
+        "profiles" => {
+            for p in DEVICE_PROFILES {
+                println!(
+                    "{:<12} {:<34} api={} flavor={:<22} ram={}MB — {}",
+                    p.id, p.label, p.api_level, p.flavor, p.ram_mb, p.description
+                );
+            }
+            Ok(())
+        }
         "list" => cmd_list(&runtime),
         "create" => cmd_create(&runtime, &cfg, &args[1..]),
         "delete" => {
@@ -46,7 +56,9 @@ fn run() -> Result<()> {
         "smoke" => cmd_smoke(&runtime, &cfg, &adb, &args[1..]),
         "start" => cmd_start(&runtime, &adb, &args[1..]),
         "optimize" => cmd_optimize(&runtime, &adb, &args[1..]),
+        "playstore" => cmd_playstore(&runtime, &adb, &args[1..]),
         "bench" => cmd_bench(&runtime, &adb, &args[1..]),
+        "daemon" => cmd_daemon(&args[1..]),
         other => Err(andromeda_core::error::AndromedaError::Config(format!(
             "Unknown command '{other}'. Run --help for usage."
         ))),
@@ -55,16 +67,19 @@ fn run() -> Result<()> {
 
 fn print_help() {
     println!(
-        "Andromeda Phase 1 POC CLI\n\
+        "Andromeda Phase 2 CLI\n\
          Usage:\n\
          \tandromeda doctor\n\
+         \tandromeda profiles\n\
          \tandromeda list\n\
-         \tandromeda create <name> [--model pixel_9] [--ram 1536|2048] [--cores 4] [--api 34|35] [--flavor default|google_apis|google_apis_playstore] [--disk 2048]\n\
+         \tandromeda create <name> [--profile lean-a14|lean-a15|pixel-a15] [--model pixel_9] [--ram 1536|2048] [--cores 4] [--api 34|35] [--flavor default|google_apis|google_apis_playstore] [--disk 2048]\n\
          \tandromeda delete <name>\n\
          \tandromeda start <name> [--headless] [--snapshot] [--ignore-guardrail]\n\
-         \tandromeda optimize <name> [--pause-playstore] [--ignore-guardrail]\n\
+         \tandromeda optimize <name> [--keep-playstore] [--ignore-guardrail]\n\
+         \tandromeda playstore <on|off> <name> [--ignore-guardrail]\n\
          \tandromeda smoke <name> --apk <path> --pkg <package> [--activity <comp>] [--windowed] [--ignore-guardrail]\n\
-         \tandromeda bench <name> [--windowed] [--ignore-guardrail]"
+         \tandromeda bench <name> [--windowed] [--ignore-guardrail]\n\
+         \tandromeda daemon <ping|status|up <name>|down <name>|freeze <name>|playstore <on|off> <name>|storage|prune [name]|audit|shutdown>"
     );
 }
 
@@ -126,6 +141,23 @@ fn cmd_create(runtime: &AvdRuntime, cfg: &AndromedaConfig, args: &[String]) -> R
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
+            "--profile" if i + 1 < args.len() => {
+                let p = find_profile(&args[i + 1]).ok_or_else(|| {
+                    andromeda_core::error::AndromedaError::Config(format!(
+                        "Unknown profile '{}'. Run 'andromeda profiles' to list options.",
+                        args[i + 1]
+                    ))
+                })?;
+                spec.device_model = p.device_model.to_string();
+                spec.api_level = p.api_level;
+                spec.flavor = p.flavor.to_string();
+                spec.ram_mb = p.ram_mb;
+                spec.cores = p.cores;
+                spec.disk_mb = p.disk_mb;
+                spec.lean_peripherals = p.lean_peripherals;
+                ram_explicit = true;
+                i += 2;
+            }
             "--model" if i + 1 < args.len() => {
                 spec.device_model = args[i + 1].clone();
                 i += 2;
@@ -402,10 +434,10 @@ const NON_DEV_BLOAT_PACKAGES: &[&str] = &[
 fn cmd_optimize(runtime: &AvdRuntime, adb: &AdbClient, args: &[String]) -> Result<()> {
     let name = args.first().ok_or_else(|| {
         andromeda_core::error::AndromedaError::Config(
-            "Usage: andromeda optimize <name> [--pause-playstore] [--ignore-guardrail]".into(),
+            "Usage: andromeda optimize <name> [--keep-playstore] [--ignore-guardrail]".into(),
         )
     })?;
-    let pause_playstore = args.iter().any(|a| a == "--pause-playstore");
+    let keep_playstore = args.iter().any(|a| a == "--keep-playstore");
     let ignore_guardrail = args.iter().any(|a| a == "--ignore-guardrail");
 
     let mut opts = StartOptions::default();
@@ -420,7 +452,7 @@ fn cmd_optimize(runtime: &AvdRuntime, adb: &AdbClient, args: &[String]) -> Resul
             disabled += 1;
         }
     }
-    if pause_playstore && adb.disable_package_for_user(&running.serial, "com.android.vending") {
+    if !keep_playstore && adb.disable_package_for_user(&running.serial, "com.android.vending") {
         disabled += 1;
     }
 
@@ -431,13 +463,120 @@ fn cmd_optimize(runtime: &AvdRuntime, adb: &AdbClient, args: &[String]) -> Resul
     let _ = adb.set_secure_setting(&running.serial, "stylus_handwriting_enabled", "0");
     let _ = adb.set_secure_setting(&running.serial, "show_ime_with_hard_keyboard", "1");
 
-    println!("Disabled {disabled} non-dev background packages and tuned UI animations to 0.5x.");
+    println!(
+        "Disabled {disabled} non-dev packages (playstore_paused={}) and tuned UI animations to 0.5x.",
+        !keep_playstore
+    );
     let stop = runtime.stop_device(&mut running, adb)?;
     println!(
         "Optimization persisted to AVD disk ({:.1} MB, Orphans={}).",
         (stop.disk_bytes_after as f64) / (1024.0 * 1024.0),
         stop.orphan_processes
     );
+    Ok(())
+}
+
+fn cmd_playstore(runtime: &AvdRuntime, adb: &AdbClient, args: &[String]) -> Result<()> {
+    let mode = args.first().map(String::as_str).unwrap_or("");
+    let enabled = match mode {
+        "on" => true,
+        "off" => false,
+        _ => {
+            return Err(andromeda_core::error::AndromedaError::Config(
+                "Usage: andromeda playstore <on|off> <name> [--ignore-guardrail]".into(),
+            ));
+        }
+    };
+    let name = args.get(1).ok_or_else(|| {
+        andromeda_core::error::AndromedaError::Config(
+            "Usage: andromeda playstore <on|off> <name> [--ignore-guardrail]".into(),
+        )
+    })?;
+    let ignore_guardrail = args.iter().any(|a| a == "--ignore-guardrail");
+
+    let mut opts = StartOptions::default();
+    opts.headless = true;
+    opts.ignore_host_guardrail = ignore_guardrail;
+
+    let mut running = runtime.start_device(name, &opts)?;
+    if enabled {
+        let _ = adb.enable_package_for_user(&running.serial, "com.android.vending")?;
+        println!("Play Store enabled on '{name}'.");
+    } else {
+        let _ = adb.disable_package_for_user(&running.serial, "com.android.vending");
+        println!("Play Store paused on '{name}'.");
+    }
+    let _ = runtime.stop_device(&mut running, adb)?;
+    Ok(())
+}
+
+fn cmd_daemon(args: &[String]) -> Result<()> {
+    let sub = args.first().map(String::as_str).unwrap_or("status");
+    let endpoint = default_endpoint();
+    let mut client = IpcClient::connect_or_spawn(&endpoint, None)?;
+
+    let out = match sub {
+        "ping" => client.call("ping", serde_json::json!({}))?,
+        "status" => client.call("list_devices", serde_json::json!({}))?,
+        "up" => {
+            let name = args.get(1).ok_or_else(|| {
+                andromeda_core::error::AndromedaError::Config("Usage: andromeda daemon up <name> [--windowed] [--ignore-guardrail]".into())
+            })?;
+            let headless = !args.iter().any(|a| a == "--windowed");
+            let ignore_guardrail = args.iter().any(|a| a == "--ignore-guardrail");
+            client.call(
+                "start_device",
+                serde_json::json!({
+                    "name": name,
+                    "headless": headless,
+                    "snapshot": true,
+                    "ignore_guardrail": ignore_guardrail
+                }),
+            )?
+        }
+        "down" => {
+            let name = args.get(1).ok_or_else(|| {
+                andromeda_core::error::AndromedaError::Config("Usage: andromeda daemon down <name>".into())
+            })?;
+            client.call("stop_device", serde_json::json!({ "name": name, "preserve_snapshot": false }))?
+        }
+        "freeze" => {
+            let name = args.get(1).ok_or_else(|| {
+                andromeda_core::error::AndromedaError::Config("Usage: andromeda daemon freeze <name>".into())
+            })?;
+            client.call("freeze_device", serde_json::json!({ "name": name }))?
+        }
+        "playstore" => {
+            let mode = args.get(1).map(String::as_str).unwrap_or("");
+            let enabled = match mode {
+                "on" => true,
+                "off" => false,
+                _ => {
+                    return Err(andromeda_core::error::AndromedaError::Config(
+                        "Usage: andromeda daemon playstore <on|off> <name>".into(),
+                    ));
+                }
+            };
+            let name = args.get(2).ok_or_else(|| {
+                andromeda_core::error::AndromedaError::Config("Usage: andromeda daemon playstore <on|off> <name>".into())
+            })?;
+            client.call("set_playstore_enabled", serde_json::json!({ "name": name, "enabled": enabled }))?
+        }
+        "storage" => client.call("inspect_storage", serde_json::json!({}))?,
+        "prune" => {
+            let name = args.get(1).cloned();
+            client.call("prune_snapshots", serde_json::json!({ "name": name }))?
+        }
+        "audit" => client.call("get_audit_log", serde_json::json!({ "limit": 25 }))?,
+        "shutdown" => client.call("shutdown_daemon", serde_json::json!({}))?,
+        other => {
+            return Err(andromeda_core::error::AndromedaError::Config(format!(
+                "Unknown daemon subcommand '{other}'"
+            )));
+        }
+    };
+
+    println!("{}", serde_json::to_string_pretty(&out).unwrap_or_else(|_| out.to_string()));
     Ok(())
 }
 

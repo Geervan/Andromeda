@@ -30,8 +30,22 @@ impl Drop for JobHandle {
     }
 }
 
+/// Prevents Windows from flashing a console window when spawning CLI tools
+/// (`adb`, `emulator`, `avdmanager`) from a detached/GUI parent process.
+pub fn hide_console_window(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
 impl ProcessGuard {
     pub fn spawn_supervised(mut cmd: Command, stdout_log: &Path, stderr_log: &Path) -> Result<Self> {
+        hide_console_window(&mut cmd);
         let out_file = fs::File::create(stdout_log)?;
         let err_file = fs::File::create(stderr_log)?;
         cmd.stdout(Stdio::from(out_file));

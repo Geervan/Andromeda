@@ -5,6 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::error::{AndromedaError, Result};
+use crate::supervisor::hide_console_window;
 
 #[derive(Debug, Clone)]
 pub struct AdbClient {
@@ -19,6 +20,7 @@ impl AdbClient {
 
     fn base_cmd(&self) -> Command {
         let mut cmd = Command::new(&self.adb_path);
+        hide_console_window(&mut cmd);
         for (k, v) in &self.env {
             cmd.env(k, v);
         }
@@ -208,6 +210,10 @@ impl AdbClient {
             .unwrap_or(false)
     }
 
+    pub fn enable_package_for_user(&self, serial: &str, pkg: &str) -> Result<String> {
+        self.run_text(&["-s", serial, "shell", "pm", "enable", pkg])
+    }
+
     pub fn set_global_setting(&self, serial: &str, key: &str, val: &str) -> Result<()> {
         let _ = self.run_text(&["-s", serial, "shell", "settings", "put", "global", key, val])?;
         Ok(())
@@ -216,6 +222,32 @@ impl AdbClient {
     pub fn set_secure_setting(&self, serial: &str, key: &str, val: &str) -> Result<()> {
         let _ = self.run_text(&["-s", serial, "shell", "settings", "put", "secure", key, val])?;
         Ok(())
+    }
+
+    pub fn list_installed_apps(&self, serial: &str, third_party_only: bool) -> Result<Vec<String>> {
+        let args: Vec<&str> = if third_party_only {
+            vec!["-s", serial, "shell", "pm", "list", "packages", "-3"]
+        } else {
+            vec!["-s", serial, "shell", "pm", "list", "packages"]
+        };
+        let out = self.run_text(&args)?;
+        Ok(out
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("package:").map(ToString::to_string))
+            .collect())
+    }
+
+    pub fn get_crash_logs(&self, serial: &str, tail: usize) -> Result<String> {
+        let tail_str = tail.to_string();
+        self.run_text(&["-s", serial, "logcat", "-d", "-b", "crash", "-t", &tail_str])
+    }
+
+    pub fn execute_raw_adb(&self, serial: &str, extra_args: &[String]) -> Result<String> {
+        let mut args: Vec<&str> = vec!["-s", serial];
+        for a in extra_args {
+            args.push(a.as_str());
+        }
+        self.run_text(&args)
     }
 }
 

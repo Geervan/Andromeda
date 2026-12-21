@@ -122,11 +122,22 @@ impl AndromedaConfig {
         let candidate = match path {
             Some(p) => Some(p.to_path_buf()),
             None => {
-                let local = Path::new("andromeda.toml");
-                if local.exists() {
-                    Some(local.to_path_buf())
+                if let Ok(env_cfg) = std::env::var("ANDROMEDA_CONFIG") {
+                    let p = PathBuf::from(env_cfg);
+                    if p.exists() {
+                        Some(p)
+                    } else {
+                        None
+                    }
+                } else if Path::new("andromeda.toml").exists() {
+                    Some(PathBuf::from("andromeda.toml"))
                 } else {
-                    None
+                    let data_cfg = PathBuf::from(r"D:\andromeda-data\andromeda.toml");
+                    if data_cfg.exists() {
+                        Some(data_cfg)
+                    } else {
+                        None
+                    }
                 }
             }
         };
@@ -257,9 +268,77 @@ impl AndromedaConfig {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct DeviceProfilePreset {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub description: &'static str,
+    pub device_model: &'static str,
+    pub api_level: u32,
+    pub flavor: &'static str,
+    pub ram_mb: u64,
+    pub cores: u32,
+    pub disk_mb: u64,
+    pub lean_peripherals: bool,
+}
+
+pub const DEVICE_PROFILES: &[DeviceProfilePreset] = &[
+    DeviceProfilePreset {
+        id: "lean-a14",
+        label: "Lean Android 14",
+        description: "Pure AOSP Android 14 without Google bloat; lowest RAM/CPU for Kotlin, Compose, Flutter, RN, WebView.",
+        device_model: "pixel_9",
+        api_level: 34,
+        flavor: "default",
+        ram_mb: 1536,
+        cores: 4,
+        disk_mb: 2048,
+        lean_peripherals: true,
+    },
+    DeviceProfilePreset {
+        id: "lean-a15",
+        label: "Lean Android 15",
+        description: "Pure AOSP Android 15 without Google bloat; modern API 35 compatibility with minimal overhead.",
+        device_model: "pixel_9",
+        api_level: 35,
+        flavor: "default",
+        ram_mb: 1536,
+        cores: 4,
+        disk_mb: 2048,
+        lean_peripherals: true,
+    },
+    DeviceProfilePreset {
+        id: "pixel-a15",
+        label: "Google Pixel Optimized Android 15",
+        description: "Modern Pixel UI + Google Play Services & Play Store on Android 15, tuned at 2048 MB.",
+        device_model: "pixel_9",
+        api_level: 35,
+        flavor: "google_apis_playstore",
+        ram_mb: 2048,
+        cores: 4,
+        disk_mb: 2048,
+        lean_peripherals: true,
+    },
+];
+
+pub fn find_profile(id: &str) -> Option<&'static DeviceProfilePreset> {
+    DEVICE_PROFILES
+        .iter()
+        .find(|p| p.id.eq_ignore_ascii_case(id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolves_all_three_built_in_profiles() {
+        assert_eq!(find_profile("lean-a14").unwrap().api_level, 34);
+        assert_eq!(find_profile("lean-a15").unwrap().api_level, 35);
+        let pixel = find_profile("pixel-a15").unwrap();
+        assert_eq!(pixel.flavor, "google_apis_playstore");
+        assert_eq!(pixel.ram_mb, 2048);
+    }
 
     #[test]
     fn defaults_isolate_storage_off_c_drive() {

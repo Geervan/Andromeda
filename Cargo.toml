@@ -2,5 +2,5 @@
 resolver = "2"
 members = [
     "crates/andromeda-core",
+    "crates/andromed",
 ]
-

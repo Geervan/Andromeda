@@ -16,7 +16,7 @@ use crate::resources::{
 use crate::runtime::{
     DeviceInfo, DeviceSpec, DoctorReport, RunningDevice, RuntimeAdapter, StopReport,
 };
-use crate::supervisor::{clear_stale_avd_locks, ProcessGuard};
+use crate::supervisor::{clear_stale_avd_locks, hide_console_window, ProcessGuard};
 
 pub struct AvdRuntime {
     config: AndromedaConfig,
@@ -42,6 +42,7 @@ impl AvdRuntime {
     }
 
     fn apply_env(&self, cmd: &mut Command) {
+        hide_console_window(cmd);
         for (k, v) in self.config.child_env() {
             cmd.env(k, v);
         }
@@ -119,6 +120,14 @@ impl AvdRuntime {
 
     fn system_image_package(api_level: u32, flavor: &str) -> String {
         format!("system-images;android-{api_level};{flavor};x86_64")
+    }
+
+    pub fn has_quickboot_snapshot(&self, name: &str) -> bool {
+        self.avd_subdir(name)
+            .join("snapshots")
+            .join("default_boot")
+            .join("ram.img")
+            .exists()
     }
 }
 
@@ -394,8 +403,9 @@ impl RuntimeAdapter for AvdRuntime {
                 cmd.arg("-no-snapshot-save");
             }
         }
-        if configured_ram < 2560 {
-            // Bypass Android Emulator 37.3's forced 2560 MB floor on API 34/35 x86_64.
+        if configured_ram < 2560 && !opts.load_snapshot && !opts.save_snapshot {
+            // Bypass Emulator 37.3's 2560 MB floor in non-snapshot runs; Quickboot snapshots
+            // require hardware.ini and ram.img sizes to match Emulator's internal sizing.
             cmd.args(["-qemu", "-m", &configured_ram.to_string()]);
         }
 
@@ -434,7 +444,7 @@ impl RuntimeAdapter for AvdRuntime {
         let start = Instant::now();
         let _ = adb.emu_kill(&running.serial);
 
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + Duration::from_secs(25);
         while Instant::now() < deadline {
             if let Some(guard) = running.guard.as_mut() {
                 if guard.try_wait()?.is_some() && sample_emulator_processes()?.is_empty() {

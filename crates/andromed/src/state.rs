@@ -1,0 +1,820 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use andromeda_core::adb::AdbClient;
+use andromeda_core::audit::{CapabilityTier, SecurityPolicy};
+use andromeda_core::config::{find_profile, AndromedaConfig, DEVICE_PROFILES};
+use andromeda_core::error::{AndromedaError, Result};
+use andromeda_core::ipc::{DaemonEvent, IPC_PROTOCOL_VERSION, RpcRequest, RpcResponse};
+use andromeda_core::resources::{collect_runtime_metrics, host_memory};
+use andromeda_core::runtime::avd::AvdRuntime;
+use andromeda_core::runtime::{DeviceSpec, RunningDevice, RuntimeAdapter, StartOptions};
+use andromeda_core::storage::{clean_tmp, inspect_storage, prune_snapshots};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::server::{wake_pipe_for_shutdown, ClientReply};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceLifecycleState {
+    Stopped,
+    Booting,
+    Running,
+    Freezing,
+    Frozen,
+}
+
+struct ManagedEntry {
+    state: DeviceLifecycleState,
+    running: Option<RunningDevice>,
+    last_activity: Instant,
+    start_opts: StartOptions,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ManagedDeviceView {
+    pub name: String,
+    pub state: DeviceLifecycleState,
+    pub model: Option<String>,
+    pub api_level: Option<u32>,
+    pub ram_mb: Option<u64>,
+    pub disk_bytes: u64,
+    pub serial: Option<String>,
+    pub pid: Option<u32>,
+    pub idle_seconds: Option<u64>,
+    pub has_snapshot: bool,
+}
+
+pub struct DaemonState {
+    config: AndromedaConfig,
+    runtime: AvdRuntime,
+    adb: AdbClient,
+    policy: SecurityPolicy,
+    endpoint: String,
+    shutdown: Arc<AtomicBool>,
+    inner: Mutex<HashMap<String, ManagedEntry>>,
+    subscribers: Mutex<Vec<Sender<DaemonEvent>>>,
+}
+
+impl DaemonState {
+    pub fn new(config: AndromedaConfig, endpoint: String, shutdown: Arc<AtomicBool>) -> Result<Arc<Self>> {
+        let runtime = AvdRuntime::new(config.clone())?;
+        let adb = AdbClient::new(config.paths.adb_path.clone(), config.child_env());
+        let policy = SecurityPolicy::new(config.mcp_security.clone(), config.paths.data_dir.clone());
+        Ok(Arc::new(Self {
+            config,
+            runtime,
+            adb,
+            policy,
+            endpoint,
+            shutdown,
+            inner: Mutex::new(HashMap::new()),
+            subscribers: Mutex::new(Vec::new()),
+        }))
+    }
+
+    pub fn spawn_background_loops(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            let mut tick = 0u64;
+            while let Some(state) = weak.upgrade() {
+                if state.shutdown.load(Ordering::SeqCst) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_secs(5));
+                tick += 1;
+
+                state.check_idle_freeze();
+                if tick % 2 == 0 {
+                    state.publish_live_metrics();
+                }
+            }
+        });
+    }
+
+    fn emit_event(&self, kind: &str, device: Option<&str>, payload: Value) {
+        let ev = DaemonEvent {
+            timestamp_ms: now_ms(),
+            kind: kind.to_string(),
+            device: device.map(ToString::to_string),
+            payload,
+        };
+        let mut subs = self.subscribers.lock().unwrap();
+        subs.retain(|tx| tx.send(ev.clone()).is_ok());
+    }
+
+    fn subscribe(&self) -> Receiver<DaemonEvent> {
+        let (tx, rx) = mpsc::channel();
+        self.subscribers.lock().unwrap().push(tx);
+        rx
+    }
+
+    fn check_idle_freeze(&self) {
+        let limit = self.config.host_guardrails.idle_freeze_seconds;
+        if limit == 0 {
+            return;
+        }
+        let idle_names: Vec<String> = {
+            let map = self.inner.lock().unwrap();
+            map.iter()
+                .filter(|(_, e)| {
+                    e.state == DeviceLifecycleState::Running
+                        && e.last_activity.elapsed().as_secs() >= limit
+                })
+                .map(|(n, _)| n.clone())
+                .collect()
+        };
+
+        for name in idle_names {
+            let _ = self.freeze_device("auto_idle", &name);
+        }
+    }
+
+    fn publish_live_metrics(&self) {
+        if self.subscribers.lock().unwrap().is_empty() {
+            return;
+        }
+        let running: Vec<(String, PathBuf)> = {
+            let map = self.inner.lock().unwrap();
+            map.iter()
+                .filter_map(|(n, e)| {
+                    e.running
+                        .as_ref()
+                        .map(|r| (n.clone(), r.avd_dir.clone()))
+                })
+                .collect()
+        };
+        for (name, avd_dir) in running {
+            if let Ok(m) = collect_runtime_metrics(&avd_dir) {
+                self.emit_event("metrics", Some(&name), json!(m));
+            }
+        }
+    }
+
+    pub fn shutdown_all(&self) {
+        let active: Vec<String> = {
+            let map = self.inner.lock().unwrap();
+            map.iter()
+                .filter(|(_, e)| e.running.is_some())
+                .map(|(n, _)| n.clone())
+                .collect()
+        };
+        for name in active {
+            let _ = self.stop_device("daemon_shutdown", &name, false);
+        }
+    }
+
+    pub fn handle_rpc(self: &Arc<Self>, req: RpcRequest) -> ClientReply {
+        let caller = req.caller.as_deref().unwrap_or("unknown");
+        let id = req.id.clone();
+
+        if req.method == "subscribe_events" {
+            let rx = self.subscribe();
+            return ClientReply::Subscribe(
+                RpcResponse::ok(id, json!({ "subscribed": true })),
+                rx,
+            );
+        }
+
+        let result = self.dispatch(caller, &req.method, req.params);
+        match result {
+            Ok(val) => ClientReply::Single(RpcResponse::ok(id, val)),
+            Err(err) => {
+                let code = match err {
+                    AndromedaError::Guardrail(_) => -32001,
+                    AndromedaError::Config(_) => -32602,
+                    AndromedaError::Timeout(_) => -32002,
+                    _ => -32000,
+                };
+                ClientReply::Single(RpcResponse::err(id, code, err.to_string()))
+            }
+        }
+    }
+
+    fn dispatch(self: &Arc<Self>, caller: &str, method: &str, params: Value) -> Result<Value> {
+        let dev_name = params.get("name").and_then(|v| v.as_str()).map(ToString::to_string);
+        let tier = method_tier(method);
+        let skip_admin_gate = method == "shutdown_daemon" && (caller == "cli" || caller == "desktop");
+        if !skip_admin_gate {
+            self.policy
+                .authorize(caller, tier, method, dev_name.as_deref())?;
+        }
+
+        let outcome = match method {
+            "ping" => Ok(json!({
+                "service": "andromed",
+                "version": env!("CARGO_PKG_VERSION"),
+                "protocol_version": IPC_PROTOCOL_VERSION,
+                "pid": std::process::id(),
+                "endpoint": self.endpoint,
+            })),
+            "get_doctor" => Ok(json!(self.runtime.doctor()?)),
+            "get_config" => Ok(json!(self.config)),
+            "list_profiles" => Ok(json!(DEVICE_PROFILES)),
+            "list_devices" => Ok(json!(self.list_devices_view()?)),
+            "get_device_status" => {
+                let name = req_str(&params, "name")?;
+                let list = self.list_devices_view()?;
+                let found = list.into_iter().find(|d| d.name == name).ok_or_else(|| {
+                    AndromedaError::Runtime(format!("Device '{name}' not found"))
+                })?;
+                Ok(json!(found))
+            }
+            "create_device" => self.create_device(&params),
+            "delete_device" => {
+                let name = req_str(&params, "name")?;
+                self.ensure_stopped_before_delete(&name)?;
+                self.runtime.delete_device(&name)?;
+                self.inner.lock().unwrap().remove(&name);
+                Ok(json!({ "deleted": name }))
+            }
+            "start_device" => {
+                let name = req_str(&params, "name")?;
+                let headless = params.get("headless").and_then(|v| v.as_bool()).unwrap_or(self.config.defaults.headless);
+                let snapshot = params.get("snapshot").and_then(|v| v.as_bool()).unwrap_or(true);
+                let ignore_guardrail = params.get("ignore_guardrail").and_then(|v| v.as_bool()).unwrap_or(false);
+                self.start_device(caller, &name, headless, snapshot, ignore_guardrail)
+            }
+            "stop_device" => {
+                let name = req_str(&params, "name")?;
+                let preserve_snapshot = params.get("preserve_snapshot").and_then(|v| v.as_bool()).unwrap_or(false);
+                self.stop_device(caller, &name, preserve_snapshot)
+            }
+            "freeze_device" => {
+                let name = req_str(&params, "name")?;
+                self.freeze_device(caller, &name)
+            }
+            "set_playstore_enabled" => {
+                let name = req_str(&params, "name")?;
+                let enabled = params
+                    .get("enabled")
+                    .and_then(|v| v.as_bool())
+                    .ok_or_else(|| AndromedaError::Config("Missing required bool param 'enabled'".into()))?;
+                let serial = self.ensure_awake(&name)?;
+                if enabled {
+                    let _ = self.adb.enable_package_for_user(&serial, "com.android.vending")?;
+                } else {
+                    let _ = self.adb.disable_package_for_user(&serial, "com.android.vending");
+                }
+                Ok(json!({ "name": name, "playstore_enabled": enabled }))
+            }
+            "install_apk" => {
+                let name = req_str(&params, "name")?;
+                let apk_path = PathBuf::from(req_str(&params, "apk_path")?);
+                let serial = self.ensure_awake(&name)?;
+                let out = self.adb.install_apk(&serial, &apk_path)?;
+                Ok(json!({ "output": out }))
+            }
+            "uninstall_app" => {
+                let name = req_str(&params, "name")?;
+                let pkg = req_str(&params, "package")?;
+                let serial = self.ensure_awake(&name)?;
+                let out = self.adb.uninstall(&serial, &pkg)?;
+                Ok(json!({ "output": out }))
+            }
+            "launch_app" => {
+                let name = req_str(&params, "name")?;
+                let pkg = req_str(&params, "package")?;
+                let activity = params.get("activity").and_then(|v| v.as_str());
+                let serial = self.ensure_awake(&name)?;
+                let out = match activity {
+                    Some(act) => self.adb.launch_activity(&serial, act)?,
+                    None => self.adb.launch_package(&serial, &pkg)?,
+                };
+                Ok(json!({ "output": out }))
+            }
+            "stop_app" => {
+                let name = req_str(&params, "name")?;
+                let pkg = req_str(&params, "package")?;
+                let serial = self.ensure_awake(&name)?;
+                self.adb.force_stop(&serial, &pkg)?;
+                Ok(json!({ "stopped": pkg }))
+            }
+            "list_installed_apps" => {
+                let name = req_str(&params, "name")?;
+                let third_party = params.get("third_party_only").and_then(|v| v.as_bool()).unwrap_or(true);
+                let serial = self.ensure_awake(&name)?;
+                let pkgs = self.adb.list_installed_apps(&serial, third_party)?;
+                Ok(json!({ "packages": pkgs }))
+            }
+            "take_screenshot" => {
+                let name = req_str(&params, "name")?;
+                let out_path = params
+                    .get("out_path")
+                    .and_then(|v| v.as_str())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| self.config.logs_dir().join(format!("{name}-{}.png", now_ms())));
+                let serial = self.ensure_awake(&name)?;
+                let bytes = self.adb.screencap_png(&serial, &out_path)?;
+                let inline = params.get("inline_base64").and_then(|v| v.as_bool()).unwrap_or(false);
+                let b64 = if inline {
+                    Some(base64_encode(&std::fs::read(&out_path)?))
+                } else {
+                    None
+                };
+                Ok(json!({ "path": out_path, "bytes": bytes, "base64_png": b64 }))
+            }
+            "get_ui_hierarchy" => {
+                let name = req_str(&params, "name")?;
+                let serial = self.ensure_awake(&name)?;
+                let xml = self.adb.dump_ui_hierarchy(&serial)?;
+                Ok(json!({ "xml": xml }))
+            }
+            "tap" => {
+                let name = req_str(&params, "name")?;
+                let x = req_u32(&params, "x")?;
+                let y = req_u32(&params, "y")?;
+                let serial = self.ensure_awake(&name)?;
+                self.adb.tap(&serial, x, y)?;
+                Ok(json!({ "tapped": [x, y] }))
+            }
+            "swipe" => {
+                let name = req_str(&params, "name")?;
+                let x1 = req_u32(&params, "x1")?;
+                let y1 = req_u32(&params, "y1")?;
+                let x2 = req_u32(&params, "x2")?;
+                let y2 = req_u32(&params, "y2")?;
+                let duration_ms = params.get("duration_ms").and_then(|v| v.as_u64()).unwrap_or(300) as u32;
+                let serial = self.ensure_awake(&name)?;
+                self.adb.swipe(&serial, x1, y1, x2, y2, duration_ms)?;
+                Ok(json!({ "swiped": true }))
+            }
+            "type_text" => {
+                let name = req_str(&params, "name")?;
+                let text = req_str(&params, "text")?;
+                let serial = self.ensure_awake(&name)?;
+                self.adb.type_text(&serial, &text)?;
+                Ok(json!({ "typed": true }))
+            }
+            "press_key" => {
+                let name = req_str(&params, "name")?;
+                let keycode = req_str(&params, "keycode")?;
+                let serial = self.ensure_awake(&name)?;
+                self.adb.keyevent(&serial, &keycode)?;
+                Ok(json!({ "pressed": keycode }))
+            }
+            "get_logs" => {
+                let name = req_str(&params, "name")?;
+                let tail = params.get("tail").and_then(|v| v.as_u64()).unwrap_or(100).min(1000) as usize;
+                let tag = params.get("tag").and_then(|v| v.as_str());
+                let serial = self.ensure_awake(&name)?;
+                let logs = self.adb.get_logs(&serial, tail, tag)?;
+                Ok(json!({ "logs": logs }))
+            }
+            "get_crash_logs" => {
+                let name = req_str(&params, "name")?;
+                let tail = params.get("tail").and_then(|v| v.as_u64()).unwrap_or(100).min(1000) as usize;
+                let serial = self.ensure_awake(&name)?;
+                let logs = self.adb.get_crash_logs(&serial, tail)?;
+                Ok(json!({ "logs": logs }))
+            }
+            "get_resource_usage" => {
+                let host = host_memory()?;
+                let device_metrics = if let Some(name) = dev_name.as_deref() {
+                    let avd_dir = self.config.avd_dir().join(format!("{name}.avd"));
+                    Some(collect_runtime_metrics(&avd_dir)?)
+                } else {
+                    None
+                };
+                Ok(json!({ "host": host, "device": device_metrics }))
+            }
+            "execute_adb_command" => {
+                let name = req_str(&params, "name")?;
+                let args: Vec<String> = params
+                    .get("args")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.as_str().map(ToString::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                self.policy.authorize_raw_adb(caller, &name, &args)?;
+                let serial = self.ensure_awake(&name)?;
+                let out = self.adb.execute_raw_adb(&serial, &args)?;
+                Ok(json!({ "output": out }))
+            }
+            "inspect_storage" => Ok(json!(inspect_storage(&self.config)?)),
+            "prune_snapshots" => Ok(json!(prune_snapshots(&self.config, dev_name.as_deref())?)),
+            "clean_tmp" => Ok(json!({ "freed_bytes": clean_tmp(&self.config)? })),
+            "get_audit_log" => {
+                let limit = params.get("limit").and_then(|v| v.as_u64()).unwrap_or(50).min(500) as usize;
+                Ok(json!(self.policy.recent_entries(limit)?))
+            }
+            "shutdown_daemon" => {
+                self.shutdown_all();
+                self.shutdown.store(true, Ordering::SeqCst);
+                let ep = self.endpoint.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(50));
+                    wake_pipe_for_shutdown(&ep);
+                });
+                Ok(json!({ "shutting_down": true }))
+            }
+            other => Err(AndromedaError::Config(format!("Unknown RPC method '{other}'"))),
+        };
+
+        if tier != CapabilityTier::Observe {
+            let detail = match &outcome {
+                Ok(_) => "ok".to_string(),
+                Err(e) => e.to_string(),
+            };
+            let _ = self
+                .policy
+                .record(caller, tier, method, dev_name.as_deref(), outcome.is_ok(), &detail);
+        }
+
+        outcome
+    }
+
+    fn list_devices_view(&self) -> Result<Vec<ManagedDeviceView>> {
+        let on_disk = self.runtime.list_devices()?;
+        let map = self.inner.lock().unwrap();
+
+        Ok(on_disk
+            .into_iter()
+            .map(|d| {
+                let has_snapshot = self.runtime.has_quickboot_snapshot(&d.name);
+                if let Some(entry) = map.get(&d.name) {
+                    let state = if entry.state == DeviceLifecycleState::Stopped && has_snapshot {
+                        DeviceLifecycleState::Frozen
+                    } else {
+                        entry.state
+                    };
+                    ManagedDeviceView {
+                        name: d.name,
+                        state,
+                        model: d.device_model,
+                        api_level: d.api_level,
+                        ram_mb: d.ram_mb,
+                        disk_bytes: d.disk_bytes,
+                        serial: entry.running.as_ref().map(|r| r.serial.clone()),
+                        pid: entry.running.as_ref().and_then(|r| r.pid()),
+                        idle_seconds: entry.running.as_ref().map(|_| entry.last_activity.elapsed().as_secs()),
+                        has_snapshot,
+                    }
+                } else {
+                    ManagedDeviceView {
+                        name: d.name,
+                        state: if has_snapshot {
+                            DeviceLifecycleState::Frozen
+                        } else {
+                            DeviceLifecycleState::Stopped
+                        },
+                        model: d.device_model,
+                        api_level: d.api_level,
+                        ram_mb: d.ram_mb,
+                        disk_bytes: d.disk_bytes,
+                        serial: None,
+                        pid: None,
+                        idle_seconds: None,
+                        has_snapshot,
+                    }
+                }
+            })
+            .collect())
+    }
+
+    fn create_device(&self, params: &Value) -> Result<Value> {
+        let name = req_str(params, "name")?;
+        let preset = params
+            .get("profile")
+            .and_then(|v| v.as_str())
+            .and_then(find_profile);
+        let flavor = params
+            .get("flavor")
+            .and_then(|v| v.as_str())
+            .or_else(|| preset.map(|p| p.flavor))
+            .unwrap_or(&self.config.defaults.flavor)
+            .to_string();
+        let default_ram = preset
+            .map(|p| p.ram_mb)
+            .unwrap_or_else(|| if flavor == "default" { 1536 } else { 2048 });
+        let spec = DeviceSpec {
+            name,
+            device_model: params
+                .get("model")
+                .and_then(|v| v.as_str())
+                .or_else(|| preset.map(|p| p.device_model))
+                .unwrap_or(&self.config.defaults.device_model)
+                .to_string(),
+            api_level: params
+                .get("api_level")
+                .and_then(|v| v.as_u64())
+                .or_else(|| preset.map(|p| p.api_level as u64))
+                .unwrap_or(self.config.defaults.api_level as u64) as u32,
+            flavor,
+            ram_mb: params
+                .get("ram_mb")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(default_ram),
+            cores: params
+                .get("cores")
+                .and_then(|v| v.as_u64())
+                .or_else(|| preset.map(|p| p.cores as u64))
+                .unwrap_or(4) as u32,
+            disk_mb: params
+                .get("disk_mb")
+                .and_then(|v| v.as_u64())
+                .or_else(|| preset.map(|p| p.disk_mb))
+                .unwrap_or(2048),
+            gpu_mode: self.config.defaults.gpu_mode.clone(),
+            lean_peripherals: preset.map(|p| p.lean_peripherals).unwrap_or(true),
+        };
+        let info = self.runtime.create_device(&spec)?;
+        Ok(json!(info))
+    }
+
+    fn ensure_stopped_before_delete(&self, name: &str) -> Result<()> {
+        let map = self.inner.lock().unwrap();
+        if let Some(entry) = map.get(name) {
+            if entry.state != DeviceLifecycleState::Stopped && entry.state != DeviceLifecycleState::Frozen {
+                return Err(AndromedaError::Guardrail(format!(
+                    "Stop device '{name}' before deleting it"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn allocate_port_locked(map: &HashMap<String, ManagedEntry>) -> u16 {
+        let used: Vec<u16> = map
+            .values()
+            .filter_map(|e| e.running.as_ref().map(|r| r.port))
+            .collect();
+        let mut port = 5554u16;
+        while used.contains(&port) {
+            port += 2;
+        }
+        port
+    }
+
+    fn start_device(
+        &self,
+        _caller: &str,
+        name: &str,
+        headless: bool,
+        snapshot: bool,
+        ignore_guardrail: bool,
+    ) -> Result<Value> {
+        let opts = {
+            let mut map = self.inner.lock().unwrap();
+            if let Some(existing) = map.get_mut(name) {
+                if existing.state == DeviceLifecycleState::Running {
+                    existing.last_activity = Instant::now();
+                    let serial = existing.running.as_ref().map(|r| r.serial.clone());
+                    return Ok(json!({ "name": name, "state": "running", "serial": serial, "already_running": true }));
+                }
+                if existing.state == DeviceLifecycleState::Booting || existing.state == DeviceLifecycleState::Freezing {
+                    return Err(AndromedaError::Runtime(format!(
+                        "Device '{name}' is currently transitioning ({:?})",
+                        existing.state
+                    )));
+                }
+            }
+
+            let port = Self::allocate_port_locked(&map);
+            let has_snap = self.runtime.has_quickboot_snapshot(name);
+            let mut opts = StartOptions::default();
+            opts.port = port;
+            opts.headless = headless;
+            opts.load_snapshot = snapshot && has_snap;
+            opts.save_snapshot = snapshot;
+            opts.ignore_host_guardrail = ignore_guardrail;
+
+            map.insert(
+                name.to_string(),
+                ManagedEntry {
+                    state: DeviceLifecycleState::Booting,
+                    running: None,
+                    last_activity: Instant::now(),
+                    start_opts: opts.clone(),
+                },
+            );
+            opts
+        };
+
+        self.emit_event("device_state_changed", Some(name), json!({ "state": "booting" }));
+
+        match self.runtime.start_device(name, &opts) {
+            Ok(running) => {
+                let serial = running.serial.clone();
+                let boot_s = running.boot_duration.as_secs_f64();
+                let pid = running.pid();
+                let mut map = self.inner.lock().unwrap();
+                if let Some(entry) = map.get_mut(name) {
+                    entry.state = DeviceLifecycleState::Running;
+                    entry.running = Some(running);
+                    entry.last_activity = Instant::now();
+                }
+                drop(map);
+                self.emit_event(
+                    "device_state_changed",
+                    Some(name),
+                    json!({ "state": "running", "serial": serial, "pid": pid }),
+                );
+                Ok(json!({
+                    "name": name,
+                    "state": "running",
+                    "serial": serial,
+                    "pid": pid,
+                    "boot_seconds": boot_s,
+                    "resumed_from_snapshot": opts.load_snapshot
+                }))
+            }
+            Err(err) => {
+                let mut map = self.inner.lock().unwrap();
+                if let Some(entry) = map.get_mut(name) {
+                    entry.state = if self.runtime.has_quickboot_snapshot(name) {
+                        DeviceLifecycleState::Frozen
+                    } else {
+                        DeviceLifecycleState::Stopped
+                    };
+                }
+                drop(map);
+                self.emit_event(
+                    "device_state_changed",
+                    Some(name),
+                    json!({ "state": "stopped", "error": err.to_string() }),
+                );
+                Err(err)
+            }
+        }
+    }
+
+    fn stop_device(&self, _caller: &str, name: &str, preserve_snapshot: bool) -> Result<Value> {
+        let mut running = {
+            let mut map = self.inner.lock().unwrap();
+            let entry = map.get_mut(name).ok_or_else(|| {
+                AndromedaError::Runtime(format!("Device '{name}' is not running"))
+            })?;
+            let Some(mut r) = entry.running.take() else {
+                entry.state = if self.runtime.has_quickboot_snapshot(name) && preserve_snapshot {
+                    DeviceLifecycleState::Frozen
+                } else {
+                    DeviceLifecycleState::Stopped
+                };
+                return Ok(json!({ "name": name, "already_stopped": true }));
+            };
+            r.save_snapshot = preserve_snapshot;
+            entry.state = if preserve_snapshot {
+                DeviceLifecycleState::Freezing
+            } else {
+                DeviceLifecycleState::Stopped
+            };
+            r
+        };
+
+        let report = self.runtime.stop_device(&mut running, &self.adb)?;
+        let next_state = if preserve_snapshot && self.runtime.has_quickboot_snapshot(name) {
+            DeviceLifecycleState::Frozen
+        } else {
+            DeviceLifecycleState::Stopped
+        };
+
+        {
+            let mut map = self.inner.lock().unwrap();
+            if let Some(entry) = map.get_mut(name) {
+                entry.state = next_state;
+                entry.last_activity = Instant::now();
+            }
+        }
+
+        self.emit_event(
+            "device_state_changed",
+            Some(name),
+            json!({ "state": next_state, "report": report }),
+        );
+        Ok(json!({ "name": name, "state": next_state, "report": report }))
+    }
+
+    fn freeze_device(&self, caller: &str, name: &str) -> Result<Value> {
+        self.emit_event("device_state_changed", Some(name), json!({ "state": "freezing" }));
+        self.stop_device(caller, name, true)
+    }
+
+    fn ensure_awake(&self, name: &str) -> Result<String> {
+        let (serial_opt, frozen_opts) = {
+            let mut map = self.inner.lock().unwrap();
+            if let Some(entry) = map.get_mut(name) {
+                if let Some(r) = &entry.running {
+                    entry.last_activity = Instant::now();
+                    (Some(r.serial.clone()), None)
+                } else if entry.state == DeviceLifecycleState::Frozen
+                    || self.runtime.has_quickboot_snapshot(name)
+                {
+                    (None, Some(entry.start_opts.clone()))
+                } else {
+                    return Err(AndromedaError::Runtime(format!(
+                        "Device '{name}' is stopped. Call start_device first."
+                    )));
+                }
+            } else if self.runtime.has_quickboot_snapshot(name) {
+                let mut opts = StartOptions::default();
+                opts.headless = self.config.defaults.headless;
+                (None, Some(opts))
+            } else {
+                return Err(AndromedaError::Runtime(format!(
+                    "Device '{name}' is stopped. Call start_device first."
+                )));
+            }
+        };
+
+        if let Some(serial) = serial_opt {
+            return Ok(serial);
+        }
+
+        let opts = frozen_opts.unwrap_or_default();
+        let res = self.start_device("auto_wake", name, opts.headless, true, opts.ignore_host_guardrail)?;
+        res.get("serial")
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string)
+            .ok_or_else(|| AndromedaError::Runtime("Woke device missing serial".into()))
+    }
+}
+
+fn method_tier(method: &str) -> CapabilityTier {
+    match method {
+        "ping"
+        | "get_doctor"
+        | "get_config"
+        | "list_profiles"
+        | "list_devices"
+        | "get_device_status"
+        | "list_installed_apps"
+        | "take_screenshot"
+        | "get_ui_hierarchy"
+        | "get_logs"
+        | "get_crash_logs"
+        | "get_resource_usage"
+        | "inspect_storage"
+        | "get_audit_log"
+        | "subscribe_events" => CapabilityTier::Observe,
+        "execute_adb_command" | "shutdown_daemon" => CapabilityTier::Admin,
+        _ => CapabilityTier::Interact,
+    }
+}
+
+fn req_str(params: &Value, key: &str) -> Result<String> {
+    params
+        .get(key)
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string)
+        .ok_or_else(|| AndromedaError::Config(format!("Missing required string param '{key}'")))
+}
+
+fn req_u32(params: &Value, key: &str) -> Result<u32> {
+    params
+        .get(key)
+        .and_then(|v| v.as_u64())
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or_else(|| AndromedaError::Config(format!("Missing required integer param '{key}'")))
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encodes_base64_cleanly() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+    }
+}
