@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::adb::AdbClient;
+use crate::config::SdkStatus;
 use crate::error::Result;
 use crate::resources::{HostMemoryInfo, RuntimeMetrics};
 use crate::supervisor::ProcessGuard;
@@ -100,6 +101,9 @@ pub struct DoctorReport {
     pub accel_status: String,
     pub host_memory: HostMemoryInfo,
     pub available_avds: Vec<String>,
+    pub sdk_status: SdkStatus,
+    pub host_abi: String,
+    pub installed_images: Vec<String>,
 }
 
 pub trait RuntimeAdapter {

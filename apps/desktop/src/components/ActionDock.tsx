@@ -1,10 +1,14 @@
 import type { ManagedDeviceView, RuntimeMetrics } from "@andromeda/shared";
 import {
+  Download,
   Loader2,
   Monitor,
+  PinOff,
   Play,
   Plus,
+  RotateCcw,
   Snowflake,
+  Sparkles,
   Square,
   Store,
   Terminal,
@@ -28,6 +32,10 @@ interface ActionDockProps {
   onToggleIgnoreGuardrail: (v: boolean) => void;
   playstoreEnabled: boolean;
   onTogglePlaystore: (name: string | null, enabled: boolean) => void;
+  imageInstalled: boolean;
+  sdkReady: boolean;
+  sdkmanagerFound: boolean;
+  onInstallImage: (apiLevel: number, flavor: string) => void;
   lowHostRamWarning: string | null;
   onStart: (name: string) => void;
   onCreateAndStart: (spec: ShelfModelSpec) => void;
@@ -42,6 +50,9 @@ interface ActionDockProps {
   onFreeze: (name: string) => void;
   onStop: (name: string) => void;
   onDelete: (name: string) => void;
+  onOptimize: (name: string) => void;
+  onUnoptimize: (name: string) => void;
+  onUnpin?: (name: string) => void;
 }
 
 export function ActionDock({
@@ -57,6 +68,10 @@ export function ActionDock({
   onToggleIgnoreGuardrail,
   playstoreEnabled,
   onTogglePlaystore,
+  imageInstalled,
+  sdkReady,
+  sdkmanagerFound,
+  onInstallImage,
   lowHostRamWarning,
   onStart,
   onCreateAndStart,
@@ -64,6 +79,9 @@ export function ActionDock({
   onFreeze,
   onStop,
   onDelete,
+  onOptimize,
+  onUnoptimize,
+  onUnpin,
 }: ActionDockProps) {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [customName, setCustomName] = useState("andromeda_custom_a15");
@@ -73,6 +91,7 @@ export function ActionDock({
   const [cores, setCores] = useState(4);
 
   const isCustomTab = spec.id === "custom";
+  const isPinnedCard = spec.id.startsWith("pinned:");
   const activeDevice = isCustomTab
     ? devices.find((d) => d.name === selectedCustomName) ?? devices[0]
     : devices.find((d) => d.name === spec.targetAvdName);
@@ -96,6 +115,7 @@ export function ActionDock({
                 {isCustomTab ? activeDevice?.name ?? "Custom AVDs" : spec.title}
               </h2>
               {spec.recommended && <span className="rec-badge mono">RECOMMENDED</span>}
+              {activeDevice?.is_external && <span className="rec-badge mono">STUDIO</span>}
               {activeDevice && (
                 <span className={`console-state mono state-${activeDevice.state}`}>
                   {activeDevice.state}
@@ -138,11 +158,32 @@ export function ActionDock({
 
       <div className="console-bottom">
         <div className="console-actions">
-          {!activeDevice && !isCustomTab && (
+          {!activeDevice && !isCustomTab && !imageInstalled && (
             <button
               type="button"
               className="btn-accent"
-              disabled={isBusy}
+              disabled={isBusy || !sdkReady}
+              onClick={() => onInstallImage(spec.apiLevel, spec.flavor)}
+              title={
+                !sdkReady
+                  ? "Install or configure Android SDK first"
+                  : sdkmanagerFound
+                    ? "Download Android system image via sdkmanager"
+                    : "Download Android system image directly from Google SDK repository"
+              }
+            >
+              <Download size={14} />
+              {busy === "install-image"
+                ? "Downloading Image..."
+                : `Download Android ${spec.apiLevel} Image`}
+            </button>
+          )}
+
+          {!activeDevice && !isCustomTab && imageInstalled && (
+            <button
+              type="button"
+              className="btn-accent"
+              disabled={isBusy || !sdkReady}
               onClick={() => onCreateAndStart(spec)}
             >
               <Play size={14} fill="currentColor" />
@@ -181,15 +222,17 @@ export function ActionDock({
 
           {activeDevice && isRunning && (
             <>
-              <button
-                type="button"
-                className="btn-subtle"
-                disabled={isBusy}
-                onClick={() => onFreeze(activeDevice.name)}
-              >
-                <Snowflake size={14} />
-                {busy === "freeze" ? "Freezing..." : "Freeze (0 MB)"}
-              </button>
+              {headlessMode && (
+                <button
+                  type="button"
+                  className="btn-subtle"
+                  disabled={isBusy}
+                  onClick={() => onFreeze(activeDevice.name)}
+                >
+                  <Snowflake size={14} />
+                  {busy === "freeze" ? "Freezing..." : "Freeze (0 MB)"}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn-subtle danger"
@@ -246,7 +289,47 @@ export function ActionDock({
             </button>
           )}
 
-          {isCustomTab && activeDevice && !isRunning && !isBooting && (
+          {(isCustomTab || isPinnedCard) && activeDevice && !isBooting && (
+            <button
+              type="button"
+              className="btn-subtle"
+              disabled={isBusy}
+              onClick={() =>
+                activeDevice.optimized
+                  ? onUnoptimize(activeDevice.name)
+                  : onOptimize(activeDevice.name)
+              }
+              title={
+                activeDevice.optimized
+                  ? "Re-enable Google background packages and restore 1.0x stock defaults"
+                  : "Pause ~24 non-dev Google bloat packages (keeps Play Store & 1.0x animations)"
+              }
+            >
+              {activeDevice.optimized ? <RotateCcw size={13} /> : <Sparkles size={13} />}
+              {busy === "optimize"
+                ? activeDevice.optimized
+                  ? "Restoring..."
+                  : "Optimizing..."
+                : activeDevice.optimized
+                  ? "Unoptimize"
+                  : "Optimize"}
+            </button>
+          )}
+
+          {isPinnedCard && activeDevice && onUnpin && (
+            <button
+              type="button"
+              className="btn-subtle"
+              disabled={isBusy}
+              onClick={() => onUnpin(activeDevice.name)}
+              title="Remove shortcut from shelf without deleting AVD from disk"
+            >
+              <PinOff size={13} />
+              Unpin
+            </button>
+          )}
+
+          {(isCustomTab || isPinnedCard) && activeDevice && !isRunning && !isBooting && (
             <button
               type="button"
               className="btn-subtle danger"

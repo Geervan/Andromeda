@@ -5,3 +5,7 @@ members = [
     "crates/andromed",
     "apps/desktop/src-tauri",
 ]
+
+[profile.release]
+lto = "thin"
+strip = true

@@ -18,6 +18,8 @@ export interface WorkspacePathsInfo {
   mcp_cli_path: string;
   daemon_bin_path: string;
   repo_root: string;
+  is_dev_repo: boolean;
+  is_bundled_mcp?: boolean;
 }
 
 export interface AndromedaConfigView {
@@ -73,9 +75,21 @@ export async function getWorkspacePaths(): Promise<WorkspacePathsInfo> {
       mcp_cli_path: "d:\\Andromeda\\packages\\mcp\\dist\\src\\cli.js",
       daemon_bin_path: "d:\\Andromeda\\target\\debug\\andromed.exe",
       repo_root: "d:\\Andromeda",
+      is_dev_repo: true,
     };
   }
   return invoke<WorkspacePathsInfo>("get_workspace_paths");
+}
+
+export async function installCliToPath(): Promise<{
+  dir: string;
+  added: boolean;
+  already_present: boolean;
+}> {
+  if (!isTauriRuntime()) {
+    return { dir: "d:\\Andromeda\\release-bundle", added: true, already_present: false };
+  }
+  return invoke("install_cli_to_path");
 }
 
 export async function subscribeDaemonEvents(
@@ -93,6 +107,23 @@ export const desktopApi = {
   ping: () => rpc<PingResult>("ping"),
   getDoctor: () => rpc<DoctorReport>("get_doctor"),
   getConfig: () => rpc<AndromedaConfigView>("get_config"),
+  updateConfig: (params: {
+    data_dir?: string;
+    sdk_dir?: string;
+    adb_path?: string;
+    min_host_free_ram_mb?: number;
+    idle_freeze_seconds?: number;
+    allow_raw_adb?: boolean;
+  }) => rpc<{ config: AndromedaConfigView; saved_path: string }>("update_config", params),
+  installProfileImage: (apiLevel: number, flavor: string) =>
+    rpc<{ installed: string }>("install_profile_image", { api_level: apiLevel, flavor }),
+  bootstrapSdk: () =>
+    rpc<{
+      platform_tools_downloaded: boolean;
+      emulator_downloaded: boolean;
+      adb_path: string;
+      emulator_path: string;
+    }>("bootstrap_sdk"),
   listProfiles: () => rpc<DeviceProfilePreset[]>("list_profiles"),
   listDevices: () => rpc<ManagedDeviceView[]>("list_devices"),
   createDevice: (params: {
@@ -121,6 +152,23 @@ export const desktopApi = {
       name,
       enabled,
     }),
+  optimizeDevice: (name: string, keepPlaystore = true, ignoreGuardrail = false) =>
+    rpc<{ name: string; optimized: boolean; changed: number; booted_headless: boolean }>(
+      "optimize_device",
+      {
+        name,
+        keep_playstore: keepPlaystore,
+        ignore_guardrail: ignoreGuardrail,
+      },
+    ),
+  unoptimizeDevice: (name: string, ignoreGuardrail = false) =>
+    rpc<{ name: string; optimized: boolean; changed: number; booted_headless: boolean }>(
+      "unoptimize_device",
+      {
+        name,
+        ignore_guardrail: ignoreGuardrail,
+      },
+    ),
   getResourceUsage: (name?: string) =>
     rpc<GetResourceUsageResult>("get_resource_usage", name ? { name } : {}),
   inspectStorage: () => rpc<StorageReport>("inspect_storage"),

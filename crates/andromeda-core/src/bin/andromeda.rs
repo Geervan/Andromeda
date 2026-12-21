@@ -33,6 +33,9 @@ fn run() -> Result<()> {
     let adb = AdbClient::new(cfg.paths.adb_path.clone(), cfg.child_env());
 
     match args[0].as_str() {
+        "init" => cmd_init(&cfg, &args[1..]),
+        "bootstrap-sdk" => cmd_bootstrap_sdk(&runtime, &cfg),
+        "install-image" => cmd_install_image(&runtime, &args[1..]),
         "doctor" => cmd_doctor(&runtime, &cfg),
         "profiles" => {
             for p in DEVICE_PROFILES {
@@ -55,7 +58,8 @@ fn run() -> Result<()> {
         }
         "smoke" => cmd_smoke(&runtime, &cfg, &adb, &args[1..]),
         "start" => cmd_start(&runtime, &adb, &args[1..]),
-        "optimize" => cmd_optimize(&runtime, &adb, &args[1..]),
+        "optimize" => cmd_optimize(&runtime, &adb, &args[1..], true),
+        "unoptimize" => cmd_optimize(&runtime, &adb, &args[1..], false),
         "playstore" => cmd_playstore(&runtime, &adb, &args[1..]),
         "bench" => cmd_bench(&runtime, &adb, &args[1..]),
         "daemon" => cmd_daemon(&args[1..]),
@@ -69,6 +73,9 @@ fn print_help() {
     println!(
         "Andromeda Phase 2 CLI\n\
          Usage:\n\
+         \tandromeda init [--data-dir <path>] [--sdk-dir <path>] [--adb-path <path>]\n\
+         \tandromeda bootstrap-sdk\n\
+         \tandromeda install-image <api> [default|google_apis_playstore]\n\
          \tandromeda doctor\n\
          \tandromeda profiles\n\
          \tandromeda list\n\
@@ -76,11 +83,89 @@ fn print_help() {
          \tandromeda delete <name>\n\
          \tandromeda start <name> [--headless] [--snapshot] [--ignore-guardrail]\n\
          \tandromeda optimize <name> [--keep-playstore] [--ignore-guardrail]\n\
+         \tandromeda unoptimize <name> [--ignore-guardrail]\n\
          \tandromeda playstore <on|off> <name> [--ignore-guardrail]\n\
          \tandromeda smoke <name> --apk <path> --pkg <package> [--activity <comp>] [--windowed] [--ignore-guardrail]\n\
          \tandromeda bench <name> [--windowed] [--ignore-guardrail]\n\
          \tandromeda daemon <ping|status|up <name>|down <name>|freeze <name>|playstore <on|off> <name>|storage|prune [name]|audit|shutdown>"
     );
+}
+
+fn cmd_init(base_cfg: &AndromedaConfig, args: &[String]) -> Result<()> {
+    let mut cfg = base_cfg.clone();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--data-dir" if i + 1 < args.len() => {
+                cfg.paths.data_dir = PathBuf::from(&args[i + 1]);
+                cfg.mcp_security.audit_log_path = cfg.logs_dir().join("mcp-audit.jsonl");
+                i += 2;
+            }
+            "--sdk-dir" if i + 1 < args.len() => {
+                cfg.paths.sdk_dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--adb-path" if i + 1 < args.len() => {
+                cfg.paths.adb_path = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+    cfg.ensure_data_dirs()?;
+    let saved_at = cfg.save(None)?;
+    let st = cfg.sdk_status();
+    println!("Saved Andromeda config to {}", saved_at.display());
+    println!("  Data dir  : {}", cfg.paths.data_dir.display());
+    println!("  SDK dir   : {}", cfg.paths.sdk_dir.display());
+    println!("  ADB path  : {}", cfg.paths.adb_path.display());
+    println!("  SDK ready : {}", st.sdk_ready);
+    if let Some(reason) = st.missing_reason {
+        println!("  Note      : {reason}");
+    }
+    Ok(())
+}
+
+fn cmd_bootstrap_sdk(runtime: &AvdRuntime, base_cfg: &AndromedaConfig) -> Result<()> {
+    println!(
+        "Bootstrapping Android platform-tools & emulator into {}...",
+        base_cfg.paths.sdk_dir.display()
+    );
+    let report = runtime.bootstrap_sdk()?;
+    if report.adb_path != base_cfg.paths.adb_path
+        && !base_cfg.paths.adb_path.exists()
+        && report.adb_path.exists()
+    {
+        let mut updated = base_cfg.clone();
+        updated.paths.adb_path = report.adb_path.clone();
+        let saved = updated.save(None)?;
+        println!("Updated adb_path in {}", saved.display());
+    }
+    println!(
+        "SDK ready! platform-tools downloaded={} emulator downloaded={}",
+        report.platform_tools_downloaded, report.emulator_downloaded
+    );
+    println!("  ADB      : {}", report.adb_path.display());
+    println!("  Emulator : {}", report.emulator_path.display());
+    Ok(())
+}
+
+fn cmd_install_image(runtime: &AvdRuntime, args: &[String]) -> Result<()> {
+    let api_str = args.first().ok_or_else(|| {
+        andromeda_core::error::AndromedaError::Config(
+            "Usage: andromeda install-image <api> [default|google_apis_playstore]".into(),
+        )
+    })?;
+    let api: u32 = api_str.parse().map_err(|_| {
+        andromeda_core::error::AndromedaError::Config(format!("Invalid API level '{api_str}'"))
+    })?;
+    let flavor = args.get(1).map(String::as_str).unwrap_or("default");
+    println!("Installing Android {api} ({flavor}) system image...");
+    let pkg = runtime.install_system_image(api, flavor)?;
+    println!("Installed {pkg}");
+    Ok(())
 }
 
 fn cmd_doctor(runtime: &AvdRuntime, cfg: &AndromedaConfig) -> Result<()> {
@@ -90,6 +175,8 @@ fn cmd_doctor(runtime: &AvdRuntime, cfg: &AndromedaConfig) -> Result<()> {
     println!("ADB path         : {}", report.adb_path.display());
     println!("Data/AVD dir     : {}", cfg.avd_dir().display());
     println!("Temp dir         : {}", cfg.tmp_dir().display());
+    println!("Host ABI         : {}", report.host_abi);
+    println!("SDK ready        : {}", report.sdk_status.sdk_ready);
     println!("Emulator version : {}", report.emulator_version);
     println!("Accel status     : {}", report.accel_status);
     println!(
@@ -98,6 +185,7 @@ fn cmd_doctor(runtime: &AvdRuntime, cfg: &AndromedaConfig) -> Result<()> {
         report.host_memory.total_mb,
         cfg.host_guardrails.min_host_free_ram_mb
     );
+    println!("Installed images : {}", report.installed_images.join(", "));
     println!("Available AVDs   : {}", report.available_avds.join(", "));
     Ok(())
 }
@@ -405,37 +493,12 @@ fn cmd_start(runtime: &AvdRuntime, adb: &AdbClient, args: &[String]) -> Result<(
     Ok(())
 }
 
-const NON_DEV_BLOAT_PACKAGES: &[&str] = &[
-    "com.google.android.youtube",
-    "com.google.android.apps.youtube.music",
-    "com.google.android.apps.photos",
-    "com.google.android.apps.docs",
-    "com.google.android.gm",
-    "com.google.android.apps.maps",
-    "com.google.android.apps.wellbeing",
-    "com.google.android.as",
-    "com.google.android.as.oss",
-    "com.google.android.apps.messaging",
-    "com.google.android.projection.gearhead",
-    "com.google.android.marvin.talkback",
-    "com.google.android.apps.safetyhub",
-    "com.google.android.apps.restore",
-    "com.google.android.ondevicepersonalization.services",
-    "com.google.android.federatedcompute",
-    "com.google.mainline.telemetry",
-    "com.google.mainline.adservices",
-    "com.google.android.adservices.api",
-    "com.google.android.feedback",
-    "com.google.android.calendar",
-    "com.google.android.tts",
-    "com.google.android.printservice.recommendation",
-];
-
-fn cmd_optimize(runtime: &AvdRuntime, adb: &AdbClient, args: &[String]) -> Result<()> {
+fn cmd_optimize(runtime: &AvdRuntime, adb: &AdbClient, args: &[String], optimized: bool) -> Result<()> {
+    let verb = if optimized { "optimize" } else { "unoptimize" };
     let name = args.first().ok_or_else(|| {
-        andromeda_core::error::AndromedaError::Config(
-            "Usage: andromeda optimize <name> [--keep-playstore] [--ignore-guardrail]".into(),
-        )
+        andromeda_core::error::AndromedaError::Config(format!(
+            "Usage: andromeda {verb} <name> [--keep-playstore] [--ignore-guardrail]"
+        ))
     })?;
     let keep_playstore = args.iter().any(|a| a == "--keep-playstore");
     let ignore_guardrail = args.iter().any(|a| a == "--ignore-guardrail");
@@ -444,32 +507,18 @@ fn cmd_optimize(runtime: &AvdRuntime, adb: &AdbClient, args: &[String]) -> Resul
     opts.headless = true;
     opts.ignore_host_guardrail = ignore_guardrail;
 
-    println!("Booting '{name}' headlessly to apply guest optimizations...");
+    println!("Booting '{name}' headlessly to {}...", if optimized { "apply optimizations" } else { "restore defaults" });
     let mut running = runtime.start_device(name, &opts)?;
-    let mut disabled = 0usize;
-    for pkg in NON_DEV_BLOAT_PACKAGES {
-        if adb.disable_package_for_user(&running.serial, pkg) {
-            disabled += 1;
-        }
-    }
-    if !keep_playstore && adb.disable_package_for_user(&running.serial, "com.android.vending") {
-        disabled += 1;
-    }
-
-    let _ = adb.set_global_setting(&running.serial, "window_animation_scale", "0.5");
-    let _ = adb.set_global_setting(&running.serial, "transition_animation_scale", "0.5");
-    let _ = adb.set_global_setting(&running.serial, "animator_duration_scale", "0.5");
-    // Prevent Android 15 virtual mouse input from triggering the Stylus Handwriting mini-pill.
-    let _ = adb.set_secure_setting(&running.serial, "stylus_handwriting_enabled", "0");
-    let _ = adb.set_secure_setting(&running.serial, "show_ime_with_hard_keyboard", "1");
+    let changed = runtime.apply_guest_optimization(&running.serial, adb, optimized, keep_playstore);
+    runtime.mark_avd_optimized(name, optimized)?;
 
     println!(
-        "Disabled {disabled} non-dev packages (playstore_paused={}) and tuned UI animations to 0.5x.",
-        !keep_playstore
+        "{} {changed} package states (playstore_kept={keep_playstore}).",
+        if optimized { "Disabled" } else { "Re-enabled" }
     );
     let stop = runtime.stop_device(&mut running, adb)?;
     println!(
-        "Optimization persisted to AVD disk ({:.1} MB, Orphans={}).",
+        "Changes persisted to AVD disk ({:.1} MB, Orphans={}).",
         (stop.disk_bytes_after as f64) / (1024.0 * 1024.0),
         stop.orphan_processes
     );

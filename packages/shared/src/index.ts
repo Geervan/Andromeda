@@ -20,6 +20,8 @@ export interface ManagedDeviceView {
   pid: number | null;
   idle_seconds: number | null;
   has_snapshot: boolean;
+  is_external?: boolean;
+  optimized?: boolean;
 }
 
 export interface DeviceProfilePreset {
@@ -49,6 +51,15 @@ export interface HostMemoryInfo {
   available_mb: number;
 }
 
+export interface SdkStatus {
+  sdk_ready: boolean;
+  emulator_found: boolean;
+  adb_found: boolean;
+  avdmanager_found: boolean;
+  sdkmanager_found: boolean;
+  missing_reason: string | null;
+}
+
 export interface DoctorReport {
   sdk_dir: string;
   adb_path: string;
@@ -56,6 +67,9 @@ export interface DoctorReport {
   accel_status: string;
   host_memory: HostMemoryInfo;
   available_avds: string[];
+  sdk_status?: SdkStatus;
+  host_abi?: string;
+  installed_images?: string[];
 }
 
 export interface ProcessMetrics {

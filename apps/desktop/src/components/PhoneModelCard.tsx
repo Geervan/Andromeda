@@ -8,6 +8,8 @@ export interface ShelfModelSpec {
   useCase: string;
   shortSpec: string;
   targetAvdName: string;
+  apiLevel: number;
+  flavor: string;
   accent: string;
   ink: string;
   hasPlayStore: boolean;
@@ -24,6 +26,8 @@ export const SHELF_MODELS: ShelfModelSpec[] = [
     useCase: "Daily Kotlin, Compose, Flutter & RN dev — fastest wake, lowest RAM.",
     shortSpec: "API 35 · 1.0 GB RAM · 3.8s",
     targetAvdName: "andromeda_lean_a15",
+    apiLevel: 35,
+    flavor: "default",
     accent: "#B8F056",
     ink: "#111608",
     hasPlayStore: false,
@@ -38,6 +42,8 @@ export const SHELF_MODELS: ShelfModelSpec[] = [
     useCase: "Google Sign-In, Maps, Firebase, Push & Play Store testing.",
     shortSpec: "API 35 · Play · 2.0 GB RAM",
     targetAvdName: "andromeda_pixel_a15",
+    apiLevel: 35,
+    flavor: "google_apis_playstore",
     accent: "#F7C948",
     ink: "#171206",
     hasPlayStore: true,
@@ -51,6 +57,8 @@ export const SHELF_MODELS: ShelfModelSpec[] = [
     useCase: "Android 14 (API 34) compatibility & legacy OS behavior checks.",
     shortSpec: "API 34 · 1.4 GB RAM · 4.7s",
     targetAvdName: "andromeda_lean_a14",
+    apiLevel: 34,
+    flavor: "default",
     accent: "#C5A3FA",
     ink: "#130D1E",
     hasPlayStore: false,
@@ -64,6 +72,8 @@ export const SHELF_MODELS: ShelfModelSpec[] = [
     useCase: "Run existing AVDs or configure custom RAM, CPU & API specs.",
     shortSpec: "Pick or create any spec",
     targetAvdName: "",
+    apiLevel: 35,
+    flavor: "default",
     accent: "#F2EDE4",
     ink: "#131315",
     hasPlayStore: false,
@@ -71,17 +81,48 @@ export const SHELF_MODELS: ShelfModelSpec[] = [
   },
 ];
 
+export function buildPinnedCardSpec(device: ManagedDeviceView, slotNumber: number): ShelfModelSpec {
+  const api = device.api_level ?? 35;
+  const ramGb = ((device.ram_mb ?? 1536) / 1024).toFixed(1);
+  return {
+    id: `pinned:${device.name}`,
+    num: String(slotNumber).padStart(2, "0"),
+    title: device.name,
+    tagline: device.is_external ? "Android Studio AVD" : "Saved Custom AVD",
+    useCase: device.is_external
+      ? "Loaded from ~/.android/avd"
+      : "Custom virtual device profile",
+    shortSpec: `API ${api} · ${ramGb} GB RAM · ${device.optimized ? "Optimized" : "Stock"}`,
+    targetAvdName: device.name,
+    apiLevel: api,
+    flavor: "default",
+    accent: "#60A5FA",
+    ink: "#091322",
+    hasPlayStore: false,
+    osLabel: device.is_external ? "STUDIO" : "PINNED",
+  };
+}
+
 interface PhoneModelCardProps {
   spec: ShelfModelSpec;
   device?: ManagedDeviceView;
+  imageInstalled?: boolean;
   selected: boolean;
   onSelect: () => void;
 }
 
-export function PhoneModelCard({ spec, device, selected, onSelect }: PhoneModelCardProps) {
-  const state = device?.state ?? "ready";
+export function PhoneModelCard({
+  spec,
+  device,
+  imageInstalled = true,
+  selected,
+  onSelect,
+}: PhoneModelCardProps) {
+  const state = device?.state ?? (imageInstalled ? "ready" : "no image");
   const isRunning = state === "running" || state === "booting";
   const isFrozen = state === "frozen";
+  const isPinned = spec.id.startsWith("pinned:");
+  const gradId = spec.id.replace(/[^a-zA-Z0-9_-]/g, "_");
 
   return (
     <button
@@ -112,7 +153,7 @@ export function PhoneModelCard({ spec, device, selected, onSelect }: PhoneModelC
               aria-hidden="true"
             >
               <defs>
-                <linearGradient id={`tbg-${spec.id}`} x1="0" y1="0" x2="1" y2="1">
+                <linearGradient id={`tbg-${gradId}`} x1="0" y1="0" x2="1" y2="1">
                   {spec.id === "lean-a15" && (
                     <>
                       <stop offset="0%" stopColor="#1D2E14" />
@@ -131,6 +172,12 @@ export function PhoneModelCard({ spec, device, selected, onSelect }: PhoneModelC
                       <stop offset="100%" stopColor="#0D0A14" />
                     </>
                   )}
+                  {isPinned && (
+                    <>
+                      <stop offset="0%" stopColor="#10253D" />
+                      <stop offset="100%" stopColor="#090F1A" />
+                    </>
+                  )}
                   {spec.id === "custom" && (
                     <>
                       <stop offset="0%" stopColor="#202229" />
@@ -140,7 +187,7 @@ export function PhoneModelCard({ spec, device, selected, onSelect }: PhoneModelC
                 </linearGradient>
               </defs>
 
-              <rect width="150" height="280" fill={`url(#tbg-${spec.id})`} />
+              <rect width="150" height="280" fill={`url(#tbg-${gradId})`} />
               {spec.id === "lean-a15" && (
                 <>
                   <path d="M-10 185 C40 135, 105 220, 165 155 L165 290 L-10 290 Z" fill="#B8F056" opacity="0.22" />
@@ -157,6 +204,12 @@ export function PhoneModelCard({ spec, device, selected, onSelect }: PhoneModelC
                 <>
                   <path d="M-10 175 C45 215, 100 135, 165 182 L165 290 L-10 290 Z" fill="#C5A3FA" opacity="0.24" />
                   <circle cx="105" cy="88" r="38" fill="#A78BFA" opacity="0.15" />
+                </>
+              )}
+              {isPinned && (
+                <>
+                  <path d="M-10 170 C45 130, 105 210, 165 162 L165 290 L-10 290 Z" fill="#60A5FA" opacity="0.24" />
+                  <circle cx="108" cy="74" r="42" fill="#38BDF8" opacity="0.14" />
                 </>
               )}
               {spec.id === "custom" && (
@@ -189,11 +242,23 @@ export function PhoneModelCard({ spec, device, selected, onSelect }: PhoneModelC
               ) : (
                 <>
                   <div className="tilt-clock">
-                    <span>{spec.id === "lean-a14" ? "14" : "15"}</span>
+                    <span>
+                      {isPinned
+                        ? String((device?.api_level ?? 35) - 20)
+                        : spec.id === "lean-a14"
+                          ? "14"
+                          : "15"}
+                    </span>
                     <span className="accent-num">00</span>
                   </div>
                   <span className="tilt-pill mono">
-                    {spec.hasPlayStore ? "PLAY STORE" : "PURE AOSP"}
+                    {isPinned
+                      ? device?.optimized
+                        ? "OPTIMIZED"
+                        : "STOCK"
+                      : spec.hasPlayStore
+                        ? "PLAY STORE"
+                        : "PURE AOSP"}
                   </span>
                 </>
               )}

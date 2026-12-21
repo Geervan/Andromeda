@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use andromeda_core::adb::AdbClient;
@@ -56,13 +56,15 @@ pub struct ManagedDeviceView {
     pub pid: Option<u32>,
     pub idle_seconds: Option<u64>,
     pub has_snapshot: bool,
+    pub is_external: bool,
+    pub optimized: bool,
 }
 
 pub struct DaemonState {
-    config: AndromedaConfig,
-    runtime: AvdRuntime,
-    adb: AdbClient,
-    policy: SecurityPolicy,
+    config: RwLock<AndromedaConfig>,
+    runtime: RwLock<AvdRuntime>,
+    adb: RwLock<AdbClient>,
+    policy: RwLock<SecurityPolicy>,
     endpoint: String,
     shutdown: Arc<AtomicBool>,
     inner: Mutex<HashMap<String, ManagedEntry>>,
@@ -75,15 +77,31 @@ impl DaemonState {
         let adb = AdbClient::new(config.paths.adb_path.clone(), config.child_env());
         let policy = SecurityPolicy::new(config.mcp_security.clone(), config.paths.data_dir.clone());
         Ok(Arc::new(Self {
-            config,
-            runtime,
-            adb,
-            policy,
+            config: RwLock::new(config),
+            runtime: RwLock::new(runtime),
+            adb: RwLock::new(adb),
+            policy: RwLock::new(policy),
             endpoint,
             shutdown,
             inner: Mutex::new(HashMap::new()),
             subscribers: Mutex::new(Vec::new()),
         }))
+    }
+
+    fn cfg(&self) -> AndromedaConfig {
+        self.config.read().unwrap().clone()
+    }
+
+    fn rt(&self) -> AvdRuntime {
+        self.runtime.read().unwrap().clone()
+    }
+
+    fn adb_cli(&self) -> AdbClient {
+        self.adb.read().unwrap().clone()
+    }
+
+    fn sec_policy(&self) -> SecurityPolicy {
+        self.policy.read().unwrap().clone()
     }
 
     pub fn spawn_background_loops(self: &Arc<Self>) {
@@ -124,7 +142,7 @@ impl DaemonState {
     }
 
     fn reap_exited_devices(&self) {
-        let mut transitioned: Vec<(String, DeviceLifecycleState)> = Vec::new();
+        let mut exited_names: Vec<String> = Vec::new();
         {
             let mut map = self.inner.lock().unwrap();
             for (name, entry) in map.iter_mut() {
@@ -137,28 +155,26 @@ impl DaemonState {
                     if exited {
                         entry.running = None;
                         entry.recording = None;
-                        let next = if self.runtime.has_quickboot_snapshot(name) {
-                            DeviceLifecycleState::Frozen
-                        } else {
-                            DeviceLifecycleState::Stopped
-                        };
-                        entry.state = next;
-                        transitioned.push((name.clone(), next));
+                        entry.state = DeviceLifecycleState::Stopped;
+                        exited_names.push(name.clone());
                     }
                 }
             }
         }
-        for (name, next) in transitioned {
+        let cfg = self.cfg();
+        for name in exited_names {
+            // Closing from the taskbar/window X should never accumulate 1.5-2 GB snapshots.
+            let _ = prune_snapshots(&cfg, Some(&name));
             self.emit_event(
                 "device_state_changed",
                 Some(&name),
-                json!({ "state": next, "reason": "window_closed" }),
+                json!({ "state": DeviceLifecycleState::Stopped, "reason": "window_closed" }),
             );
         }
     }
 
     fn check_idle_freeze(&self) {
-        let limit = self.config.host_guardrails.idle_freeze_seconds;
+        let limit = self.cfg().host_guardrails.idle_freeze_seconds;
         if limit == 0 {
             return;
         }
@@ -242,11 +258,17 @@ impl DaemonState {
     fn dispatch(self: &Arc<Self>, caller: &str, method: &str, params: Value) -> Result<Value> {
         let dev_name = params.get("name").and_then(|v| v.as_str()).map(ToString::to_string);
         let tier = method_tier(method);
-        let skip_admin_gate = method == "shutdown_daemon" && (caller == "cli" || caller == "desktop");
+        let skip_admin_gate = matches!(
+            method,
+            "shutdown_daemon" | "update_config" | "install_profile_image" | "bootstrap_sdk"
+        ) && (caller == "cli" || caller == "desktop");
+        let policy = self.sec_policy();
         if !skip_admin_gate {
-            self.policy
-                .authorize(caller, tier, method, dev_name.as_deref())?;
+            policy.authorize(caller, tier, method, dev_name.as_deref())?;
         }
+        let cfg = self.cfg();
+        let rt = self.rt();
+        let adb = self.adb_cli();
 
         let outcome = match method {
             "ping" => Ok(json!({
@@ -256,8 +278,16 @@ impl DaemonState {
                 "pid": std::process::id(),
                 "endpoint": self.endpoint,
             })),
-            "get_doctor" => Ok(json!(self.runtime.doctor()?)),
-            "get_config" => Ok(json!(self.config)),
+            "get_doctor" => Ok(json!(rt.doctor()?)),
+            "get_config" => Ok(json!(cfg)),
+            "update_config" => self.update_config(&params),
+            "bootstrap_sdk" => self.bootstrap_sdk(),
+            "install_profile_image" => {
+                let api_level = req_u32(&params, "api_level")?;
+                let flavor = req_str(&params, "flavor")?;
+                let installed = rt.install_system_image(api_level, &flavor)?;
+                Ok(json!({ "installed": installed }))
+            }
             "list_profiles" => Ok(json!(DEVICE_PROFILES)),
             "list_devices" => Ok(json!(self.list_devices_view()?)),
             "get_device_status" => {
@@ -272,13 +302,13 @@ impl DaemonState {
             "delete_device" => {
                 let name = req_str(&params, "name")?;
                 self.ensure_stopped_before_delete(&name)?;
-                self.runtime.delete_device(&name)?;
+                rt.delete_device(&name)?;
                 self.inner.lock().unwrap().remove(&name);
                 Ok(json!({ "deleted": name }))
             }
             "start_device" => {
                 let name = req_str(&params, "name")?;
-                let headless = params.get("headless").and_then(|v| v.as_bool()).unwrap_or(self.config.defaults.headless);
+                let headless = params.get("headless").and_then(|v| v.as_bool()).unwrap_or(cfg.defaults.headless);
                 let snapshot = params.get("snapshot").and_then(|v| v.as_bool()).unwrap_or(true);
                 let ignore_guardrail = params.get("ignore_guardrail").and_then(|v| v.as_bool()).unwrap_or(false);
                 let playstore_enabled = params.get("playstore_enabled").and_then(|v| v.as_bool());
@@ -286,9 +316,9 @@ impl DaemonState {
                 if let Some(enabled) = playstore_enabled {
                     if let Some(serial) = res.get("serial").and_then(|v| v.as_str()) {
                         if enabled {
-                            let _ = self.adb.enable_package_for_user(serial, "com.android.vending");
+                            let _ = adb.enable_package_for_user(serial, "com.android.vending");
                         } else {
-                            let _ = self.adb.disable_package_for_user(serial, "com.android.vending");
+                            let _ = adb.disable_package_for_user(serial, "com.android.vending");
                         }
                     }
                 }
@@ -311,24 +341,35 @@ impl DaemonState {
                     .ok_or_else(|| AndromedaError::Config("Missing required bool param 'enabled'".into()))?;
                 let serial = self.ensure_awake(&name)?;
                 if enabled {
-                    let _ = self.adb.enable_package_for_user(&serial, "com.android.vending")?;
+                    let _ = adb.enable_package_for_user(&serial, "com.android.vending")?;
                 } else {
-                    let _ = self.adb.disable_package_for_user(&serial, "com.android.vending");
+                    let _ = adb.disable_package_for_user(&serial, "com.android.vending");
                 }
                 Ok(json!({ "name": name, "playstore_enabled": enabled }))
+            }
+            "optimize_device" => {
+                let name = req_str(&params, "name")?;
+                let keep_playstore = params.get("keep_playstore").and_then(|v| v.as_bool()).unwrap_or(true);
+                let ignore_guardrail = params.get("ignore_guardrail").and_then(|v| v.as_bool()).unwrap_or(false);
+                self.set_device_optimized(caller, &name, true, keep_playstore, ignore_guardrail)
+            }
+            "unoptimize_device" => {
+                let name = req_str(&params, "name")?;
+                let ignore_guardrail = params.get("ignore_guardrail").and_then(|v| v.as_bool()).unwrap_or(false);
+                self.set_device_optimized(caller, &name, false, true, ignore_guardrail)
             }
             "install_apk" => {
                 let name = req_str(&params, "name")?;
                 let apk_path = PathBuf::from(req_str(&params, "apk_path")?);
                 let serial = self.ensure_awake(&name)?;
-                let out = self.adb.install_apk(&serial, &apk_path)?;
+                let out = adb.install_apk(&serial, &apk_path)?;
                 Ok(json!({ "output": out }))
             }
             "uninstall_app" => {
                 let name = req_str(&params, "name")?;
                 let pkg = req_str(&params, "package")?;
                 let serial = self.ensure_awake(&name)?;
-                let out = self.adb.uninstall(&serial, &pkg)?;
+                let out = adb.uninstall(&serial, &pkg)?;
                 Ok(json!({ "output": out }))
             }
             "launch_app" => {
@@ -337,8 +378,8 @@ impl DaemonState {
                 let activity = params.get("activity").and_then(|v| v.as_str());
                 let serial = self.ensure_awake(&name)?;
                 let out = match activity {
-                    Some(act) => self.adb.launch_activity(&serial, act)?,
-                    None => self.adb.launch_package(&serial, &pkg)?,
+                    Some(act) => adb.launch_activity(&serial, act)?,
+                    None => adb.launch_package(&serial, &pkg)?,
                 };
                 Ok(json!({ "output": out }))
             }
@@ -346,14 +387,14 @@ impl DaemonState {
                 let name = req_str(&params, "name")?;
                 let pkg = req_str(&params, "package")?;
                 let serial = self.ensure_awake(&name)?;
-                self.adb.force_stop(&serial, &pkg)?;
+                adb.force_stop(&serial, &pkg)?;
                 Ok(json!({ "stopped": pkg }))
             }
             "list_installed_apps" => {
                 let name = req_str(&params, "name")?;
                 let third_party = params.get("third_party_only").and_then(|v| v.as_bool()).unwrap_or(true);
                 let serial = self.ensure_awake(&name)?;
-                let pkgs = self.adb.list_installed_apps(&serial, third_party)?;
+                let pkgs = adb.list_installed_apps(&serial, third_party)?;
                 Ok(json!({ "packages": pkgs }))
             }
             "take_screenshot" => {
@@ -362,9 +403,9 @@ impl DaemonState {
                     .get("out_path")
                     .and_then(|v| v.as_str())
                     .map(PathBuf::from)
-                    .unwrap_or_else(|| self.config.logs_dir().join(format!("{name}-{}.png", now_ms())));
+                    .unwrap_or_else(|| cfg.logs_dir().join(format!("{name}-{}.png", now_ms())));
                 let serial = self.ensure_awake(&name)?;
-                let bytes = self.adb.screencap_png(&serial, &out_path)?;
+                let bytes = adb.screencap_png(&serial, &out_path)?;
                 let inline = params.get("inline_base64").and_then(|v| v.as_bool()).unwrap_or(false);
                 let b64 = if inline {
                     Some(base64_encode(&std::fs::read(&out_path)?))
@@ -376,7 +417,7 @@ impl DaemonState {
             "get_ui_hierarchy" => {
                 let name = req_str(&params, "name")?;
                 let serial = self.ensure_awake(&name)?;
-                let xml = self.adb.dump_ui_hierarchy(&serial)?;
+                let xml = adb.dump_ui_hierarchy(&serial)?;
                 Ok(json!({ "xml": xml }))
             }
             "tap" => {
@@ -384,7 +425,7 @@ impl DaemonState {
                 let x = req_u32(&params, "x")?;
                 let y = req_u32(&params, "y")?;
                 let serial = self.ensure_awake(&name)?;
-                self.adb.tap(&serial, x, y)?;
+                adb.tap(&serial, x, y)?;
                 Ok(json!({ "tapped": [x, y] }))
             }
             "long_press" => {
@@ -393,7 +434,7 @@ impl DaemonState {
                 let y = req_u32(&params, "y")?;
                 let duration_ms = params.get("duration_ms").and_then(|v| v.as_u64()).unwrap_or(800) as u32;
                 let serial = self.ensure_awake(&name)?;
-                self.adb.long_press(&serial, x, y, duration_ms)?;
+                adb.long_press(&serial, x, y, duration_ms)?;
                 Ok(json!({ "long_pressed": [x, y], "duration_ms": duration_ms }))
             }
             "swipe" => {
@@ -404,21 +445,21 @@ impl DaemonState {
                 let y2 = req_u32(&params, "y2")?;
                 let duration_ms = params.get("duration_ms").and_then(|v| v.as_u64()).unwrap_or(300) as u32;
                 let serial = self.ensure_awake(&name)?;
-                self.adb.swipe(&serial, x1, y1, x2, y2, duration_ms)?;
+                adb.swipe(&serial, x1, y1, x2, y2, duration_ms)?;
                 Ok(json!({ "swiped": true }))
             }
             "type_text" => {
                 let name = req_str(&params, "name")?;
                 let text = req_str(&params, "text")?;
                 let serial = self.ensure_awake(&name)?;
-                self.adb.type_text(&serial, &text)?;
+                adb.type_text(&serial, &text)?;
                 Ok(json!({ "typed": true }))
             }
             "press_key" => {
                 let name = req_str(&params, "name")?;
                 let keycode = req_str(&params, "keycode")?;
                 let serial = self.ensure_awake(&name)?;
-                self.adb.keyevent(&serial, &keycode)?;
+                adb.keyevent(&serial, &keycode)?;
                 Ok(json!({ "pressed": keycode }))
             }
             "get_logs" => {
@@ -428,44 +469,44 @@ impl DaemonState {
                 let package = params.get("package").and_then(|v| v.as_str());
                 let level = params.get("level").and_then(|v| v.as_str());
                 let serial = self.ensure_awake(&name)?;
-                let logs = self.adb.get_logs_filtered(&serial, tail, tag, package, level)?;
+                let logs = adb.get_logs_filtered(&serial, tail, tag, package, level)?;
                 Ok(json!({ "logs": logs }))
             }
             "clear_logs" => {
                 let name = req_str(&params, "name")?;
                 let serial = self.ensure_awake(&name)?;
-                self.adb.clear_logs(&serial)?;
+                adb.clear_logs(&serial)?;
                 Ok(json!({ "cleared": true }))
             }
             "get_crash_logs" => {
                 let name = req_str(&params, "name")?;
                 let tail = params.get("tail").and_then(|v| v.as_u64()).unwrap_or(100).min(1000) as usize;
                 let serial = self.ensure_awake(&name)?;
-                let logs = self.adb.get_crash_logs(&serial, tail)?;
+                let logs = adb.get_crash_logs(&serial, tail)?;
                 Ok(json!({ "logs": logs }))
             }
             "get_current_activity" => {
                 let name = req_str(&params, "name")?;
                 let serial = self.ensure_awake(&name)?;
-                self.adb.get_current_activity(&serial)
+                adb.get_current_activity(&serial)
             }
             "get_app_info" => {
                 let name = req_str(&params, "name")?;
                 let package = req_str(&params, "package")?;
                 let serial = self.ensure_awake(&name)?;
-                self.adb.get_app_info(&serial, &package)
+                adb.get_app_info(&serial, &package)
             }
             "get_gfx_info" => {
                 let name = req_str(&params, "name")?;
                 let package = req_str(&params, "package")?;
                 let serial = self.ensure_awake(&name)?;
-                self.adb.get_gfx_info(&serial, &package)
+                adb.get_gfx_info(&serial, &package)
             }
             "clear_app_data" => {
                 let name = req_str(&params, "name")?;
                 let package = req_str(&params, "package")?;
                 let serial = self.ensure_awake(&name)?;
-                let out = self.adb.clear_app_data(&serial, &package)?;
+                let out = adb.clear_app_data(&serial, &package)?;
                 Ok(json!({ "package": package, "output": out }))
             }
             "open_url" => {
@@ -473,7 +514,7 @@ impl DaemonState {
                 let url = req_str(&params, "url")?;
                 let package = params.get("package").and_then(|v| v.as_str());
                 let serial = self.ensure_awake(&name)?;
-                let out = self.adb.open_url(&serial, &url, package)?;
+                let out = adb.open_url(&serial, &url, package)?;
                 Ok(json!({ "url": url, "output": out }))
             }
             "set_app_permission" => {
@@ -485,21 +526,21 @@ impl DaemonState {
                     .and_then(|v| v.as_bool())
                     .ok_or_else(|| AndromedaError::Config("Missing required bool param 'granted'".into()))?;
                 let serial = self.ensure_awake(&name)?;
-                self.adb.set_app_permission(&serial, &package, &permission, granted)?;
+                adb.set_app_permission(&serial, &package, &permission, granted)?;
                 Ok(json!({ "package": package, "permission": permission, "granted": granted }))
             }
             "set_orientation" => {
                 let name = req_str(&params, "name")?;
                 let mode = req_str(&params, "mode")?;
                 let serial = self.ensure_awake(&name)?;
-                self.adb.set_orientation(&serial, &mode)?;
+                adb.set_orientation(&serial, &mode)?;
                 Ok(json!({ "name": name, "orientation": mode }))
             }
             "set_dark_mode" => {
                 let name = req_str(&params, "name")?;
                 let mode = req_str(&params, "mode")?;
                 let serial = self.ensure_awake(&name)?;
-                let out = self.adb.set_dark_mode(&serial, &mode)?;
+                let out = adb.set_dark_mode(&serial, &mode)?;
                 Ok(json!({ "name": name, "dark_mode": mode, "output": out }))
             }
             "set_animation_scale" => {
@@ -509,7 +550,7 @@ impl DaemonState {
                     .and_then(|v| v.as_f64())
                     .ok_or_else(|| AndromedaError::Config("Missing required numeric param 'scale'".into()))?;
                 let serial = self.ensure_awake(&name)?;
-                self.adb.set_animation_scale(&serial, scale)?;
+                adb.set_animation_scale(&serial, scale)?;
                 Ok(json!({ "name": name, "animation_scale": scale }))
             }
             "start_screen_recording" => {
@@ -527,7 +568,7 @@ impl DaemonState {
             "get_resource_usage" => {
                 let host = host_memory()?;
                 let device_metrics = if let Some(name) = dev_name.as_deref() {
-                    let avd_dir = self.config.avd_dir().join(format!("{name}.avd"));
+                    let avd_dir = cfg.avd_dir().join(format!("{name}.avd"));
                     Some(collect_runtime_metrics(&avd_dir)?)
                 } else {
                     None
@@ -545,17 +586,17 @@ impl DaemonState {
                             .collect()
                     })
                     .unwrap_or_default();
-                self.policy.authorize_raw_adb(caller, &name, &args)?;
+                policy.authorize_raw_adb(caller, &name, &args)?;
                 let serial = self.ensure_awake(&name)?;
-                let out = self.adb.execute_raw_adb(&serial, &args)?;
+                let out = adb.execute_raw_adb(&serial, &args)?;
                 Ok(json!({ "output": out }))
             }
-            "inspect_storage" => Ok(json!(inspect_storage(&self.config)?)),
-            "prune_snapshots" => Ok(json!(prune_snapshots(&self.config, dev_name.as_deref())?)),
-            "clean_tmp" => Ok(json!({ "freed_bytes": clean_tmp(&self.config)? })),
+            "inspect_storage" => Ok(json!(inspect_storage(&cfg)?)),
+            "prune_snapshots" => Ok(json!(prune_snapshots(&cfg, dev_name.as_deref())?)),
+            "clean_tmp" => Ok(json!({ "freed_bytes": clean_tmp(&cfg)? })),
             "get_audit_log" => {
                 let limit = params.get("limit").and_then(|v| v.as_u64()).unwrap_or(50).min(500) as usize;
-                Ok(json!(self.policy.recent_entries(limit)?))
+                Ok(json!(policy.recent_entries(limit)?))
             }
             "shutdown_daemon" => {
                 self.shutdown_all();
@@ -575,22 +616,101 @@ impl DaemonState {
                 Ok(_) => "ok".to_string(),
                 Err(e) => e.to_string(),
             };
-            let _ = self
-                .policy
-                .record(caller, tier, method, dev_name.as_deref(), outcome.is_ok(), &detail);
+            let _ = policy.record(caller, tier, method, dev_name.as_deref(), outcome.is_ok(), &detail);
         }
 
         outcome
     }
 
+    fn update_config(&self, params: &Value) -> Result<Value> {
+        let mut next = self.cfg();
+        if let Some(v) = params.get("data_dir").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+            let new_data = PathBuf::from(v.trim());
+            let old_default_audit = next.logs_dir().join("mcp-audit.jsonl");
+            next.paths.data_dir = new_data;
+            if next.mcp_security.audit_log_path == old_default_audit {
+                next.mcp_security.audit_log_path = next.logs_dir().join("mcp-audit.jsonl");
+            }
+        }
+        if let Some(v) = params.get("sdk_dir").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+            next.paths.sdk_dir = PathBuf::from(v.trim());
+        }
+        if let Some(v) = params.get("adb_path").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+            next.paths.adb_path = PathBuf::from(v.trim());
+        }
+        if let Some(v) = params.get("min_host_free_ram_mb").and_then(|v| v.as_u64()) {
+            next.host_guardrails.min_host_free_ram_mb = v;
+        }
+        if let Some(v) = params.get("idle_freeze_seconds").and_then(|v| v.as_u64()) {
+            next.host_guardrails.idle_freeze_seconds = v;
+        }
+        if let Some(v) = params.get("allow_raw_adb").and_then(|v| v.as_bool()) {
+            next.mcp_security.allow_raw_adb = v;
+            let has_admin = next
+                .mcp_security
+                .enabled_tiers
+                .iter()
+                .any(|t| t.eq_ignore_ascii_case("admin"));
+            if v && !has_admin {
+                next.mcp_security.enabled_tiers.push("admin".to_string());
+            } else if !v {
+                next.mcp_security
+                    .enabled_tiers
+                    .retain(|t| !t.eq_ignore_ascii_case("admin"));
+            }
+        }
+
+        let saved_path = next.save(None)?;
+        let new_rt = AvdRuntime::new(next.clone())?;
+        let new_adb = AdbClient::new(next.paths.adb_path.clone(), next.child_env());
+        let new_policy = SecurityPolicy::new(next.mcp_security.clone(), next.paths.data_dir.clone());
+
+        *self.config.write().unwrap() = next.clone();
+        *self.runtime.write().unwrap() = new_rt;
+        *self.adb.write().unwrap() = new_adb;
+        *self.policy.write().unwrap() = new_policy;
+
+        Ok(json!({ "config": next, "saved_path": saved_path }))
+    }
+
+    fn bootstrap_sdk(&self) -> Result<Value> {
+        let mut next = self.cfg();
+        let rt = self.rt();
+        let report = rt.bootstrap_sdk()?;
+        if report.adb_path != next.paths.adb_path
+            && !next.paths.adb_path.exists()
+            && report.adb_path.exists()
+        {
+            next.paths.adb_path = report.adb_path.clone();
+            next.save(None)?;
+            let new_rt = AvdRuntime::new(next.clone())?;
+            let new_adb = AdbClient::new(next.paths.adb_path.clone(), next.child_env());
+            let new_policy =
+                SecurityPolicy::new(next.mcp_security.clone(), next.paths.data_dir.clone());
+            *self.config.write().unwrap() = next;
+            *self.runtime.write().unwrap() = new_rt;
+            *self.adb.write().unwrap() = new_adb;
+            *self.policy.write().unwrap() = new_policy;
+        }
+        Ok(json!({
+            "platform_tools_downloaded": report.platform_tools_downloaded,
+            "emulator_downloaded": report.emulator_downloaded,
+            "adb_path": report.adb_path,
+            "emulator_path": report.emulator_path,
+        }))
+    }
+
     fn list_devices_view(&self) -> Result<Vec<ManagedDeviceView>> {
-        let on_disk = self.runtime.list_devices()?;
+        let rt = self.rt();
+        let on_disk = rt.list_devices()?;
         let map = self.inner.lock().unwrap();
 
         Ok(on_disk
             .into_iter()
             .map(|d| {
-                let has_snapshot = self.runtime.has_quickboot_snapshot(&d.name);
+                let has_snapshot = rt.has_quickboot_snapshot(&d.name);
+                let is_external = rt.is_external_avd(&d.name);
+                let optimized = rt.is_avd_optimized(&d.name);
                 if let Some(entry) = map.get(&d.name) {
                     let state = if entry.state == DeviceLifecycleState::Stopped && has_snapshot {
                         DeviceLifecycleState::Frozen
@@ -608,6 +728,8 @@ impl DaemonState {
                         pid: entry.running.as_ref().and_then(|r| r.pid()),
                         idle_seconds: entry.running.as_ref().map(|_| entry.last_activity.elapsed().as_secs()),
                         has_snapshot,
+                        is_external,
+                        optimized,
                     }
                 } else {
                     ManagedDeviceView {
@@ -625,6 +747,8 @@ impl DaemonState {
                         pid: None,
                         idle_seconds: None,
                         has_snapshot,
+                        is_external,
+                        optimized,
                     }
                 }
             })
@@ -632,6 +756,8 @@ impl DaemonState {
     }
 
     fn create_device(&self, params: &Value) -> Result<Value> {
+        let cfg = self.cfg();
+        let rt = self.rt();
         let name = req_str(params, "name")?;
         let preset = params
             .get("profile")
@@ -641,7 +767,7 @@ impl DaemonState {
             .get("flavor")
             .and_then(|v| v.as_str())
             .or_else(|| preset.map(|p| p.flavor))
-            .unwrap_or(&self.config.defaults.flavor)
+            .unwrap_or(&cfg.defaults.flavor)
             .to_string();
         let default_ram = preset
             .map(|p| p.ram_mb)
@@ -652,13 +778,13 @@ impl DaemonState {
                 .get("model")
                 .and_then(|v| v.as_str())
                 .or_else(|| preset.map(|p| p.device_model))
-                .unwrap_or(&self.config.defaults.device_model)
+                .unwrap_or(&cfg.defaults.device_model)
                 .to_string(),
             api_level: params
                 .get("api_level")
                 .and_then(|v| v.as_u64())
                 .or_else(|| preset.map(|p| p.api_level as u64))
-                .unwrap_or(self.config.defaults.api_level as u64) as u32,
+                .unwrap_or(cfg.defaults.api_level as u64) as u32,
             flavor,
             ram_mb: params
                 .get("ram_mb")
@@ -674,10 +800,10 @@ impl DaemonState {
                 .and_then(|v| v.as_u64())
                 .or_else(|| preset.map(|p| p.disk_mb))
                 .unwrap_or(2048),
-            gpu_mode: self.config.defaults.gpu_mode.clone(),
+            gpu_mode: cfg.defaults.gpu_mode.clone(),
             lean_peripherals: preset.map(|p| p.lean_peripherals).unwrap_or(true),
         };
-        let info = self.runtime.create_device(&spec)?;
+        let info = rt.create_device(&spec)?;
         Ok(json!(info))
     }
 
@@ -713,6 +839,7 @@ impl DaemonState {
         snapshot: bool,
         ignore_guardrail: bool,
     ) -> Result<Value> {
+        let rt = self.rt();
         let opts = {
             let mut map = self.inner.lock().unwrap();
             if let Some(existing) = map.get_mut(name) {
@@ -730,7 +857,7 @@ impl DaemonState {
             }
 
             let port = Self::allocate_port_locked(&map);
-            let has_snap = self.runtime.has_quickboot_snapshot(name);
+            let has_snap = rt.has_quickboot_snapshot(name);
             let mut opts = StartOptions::default();
             opts.port = port;
             opts.headless = headless;
@@ -753,7 +880,7 @@ impl DaemonState {
 
         self.emit_event("device_state_changed", Some(name), json!({ "state": "booting" }));
 
-        match self.runtime.start_device(name, &opts) {
+        match rt.start_device(name, &opts) {
             Ok(running) => {
                 let serial = running.serial.clone();
                 let boot_s = running.boot_duration.as_secs_f64();
@@ -782,7 +909,7 @@ impl DaemonState {
             Err(err) => {
                 let mut map = self.inner.lock().unwrap();
                 if let Some(entry) = map.get_mut(name) {
-                    entry.state = if self.runtime.has_quickboot_snapshot(name) {
+                    entry.state = if rt.has_quickboot_snapshot(name) {
                         DeviceLifecycleState::Frozen
                     } else {
                         DeviceLifecycleState::Stopped
@@ -800,6 +927,8 @@ impl DaemonState {
     }
 
     fn stop_device(&self, _caller: &str, name: &str, preserve_snapshot: bool) -> Result<Value> {
+        let rt = self.rt();
+        let adb = self.adb_cli();
         let (mut running, stale_rec) = {
             let mut map = self.inner.lock().unwrap();
             let entry = map.get_mut(name).ok_or_else(|| {
@@ -807,7 +936,7 @@ impl DaemonState {
             })?;
             let rec = entry.recording.take();
             let Some(mut r) = entry.running.take() else {
-                entry.state = if self.runtime.has_quickboot_snapshot(name) && preserve_snapshot {
+                entry.state = if rt.has_quickboot_snapshot(name) && preserve_snapshot {
                     DeviceLifecycleState::Frozen
                 } else {
                     DeviceLifecycleState::Stopped
@@ -828,8 +957,11 @@ impl DaemonState {
             let _ = rec.child.wait();
         }
 
-        let report = self.runtime.stop_device(&mut running, &self.adb)?;
-        let next_state = if preserve_snapshot && self.runtime.has_quickboot_snapshot(name) {
+        let report = rt.stop_device(&mut running, &adb)?;
+        if !preserve_snapshot {
+            let _ = prune_snapshots(&self.cfg(), Some(name));
+        }
+        let next_state = if preserve_snapshot && rt.has_quickboot_snapshot(name) {
             DeviceLifecycleState::Frozen
         } else {
             DeviceLifecycleState::Stopped
@@ -856,7 +988,63 @@ impl DaemonState {
         self.stop_device(caller, name, true)
     }
 
+    fn set_device_optimized(
+        &self,
+        caller: &str,
+        name: &str,
+        optimized: bool,
+        keep_playstore: bool,
+        ignore_guardrail: bool,
+    ) -> Result<Value> {
+        let rt = self.rt();
+        let adb = self.adb_cli();
+        let running_serial = {
+            let mut map = self.inner.lock().unwrap();
+            if let Some(entry) = map.get_mut(name) {
+                if let Some(r) = &entry.running {
+                    entry.last_activity = Instant::now();
+                    Some(r.serial.clone())
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        };
+
+        let (changed, booted_headless) = if let Some(serial) = running_serial {
+            let changed = rt.apply_guest_optimization(&serial, &adb, optimized, keep_playstore);
+            rt.mark_avd_optimized(name, optimized)?;
+            (changed, false)
+        } else {
+            let started = self.start_device(caller, name, true, false, ignore_guardrail)?;
+            let serial = started
+                .get("serial")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| AndromedaError::Runtime(format!("Failed getting serial for '{name}'")))?
+                .to_string();
+            let changed = rt.apply_guest_optimization(&serial, &adb, optimized, keep_playstore);
+            rt.mark_avd_optimized(name, optimized)?;
+            let _ = self.stop_device(caller, name, false)?;
+            (changed, true)
+        };
+
+        self.emit_event(
+            "device_state_changed",
+            Some(name),
+            json!({ "optimized": optimized }),
+        );
+        Ok(json!({
+            "name": name,
+            "optimized": optimized,
+            "changed": changed,
+            "booted_headless": booted_headless,
+        }))
+    }
+
     fn ensure_awake(&self, name: &str) -> Result<String> {
+        let cfg = self.cfg();
+        let rt = self.rt();
         let (serial_opt, frozen_opts) = {
             let mut map = self.inner.lock().unwrap();
             if let Some(entry) = map.get_mut(name) {
@@ -864,7 +1052,7 @@ impl DaemonState {
                     entry.last_activity = Instant::now();
                     (Some(r.serial.clone()), None)
                 } else if entry.state == DeviceLifecycleState::Frozen
-                    || self.runtime.has_quickboot_snapshot(name)
+                    || rt.has_quickboot_snapshot(name)
                 {
                     (None, Some(entry.start_opts.clone()))
                 } else {
@@ -872,9 +1060,9 @@ impl DaemonState {
                         "Device '{name}' is stopped. Call start_device first."
                     )));
                 }
-            } else if self.runtime.has_quickboot_snapshot(name) {
+            } else if rt.has_quickboot_snapshot(name) {
                 let mut opts = StartOptions::default();
-                opts.headless = self.config.defaults.headless;
+                opts.headless = cfg.defaults.headless;
                 (None, Some(opts))
             } else {
                 return Err(AndromedaError::Runtime(format!(
@@ -902,6 +1090,7 @@ impl DaemonState {
         size: Option<&str>,
         bit_rate: Option<u32>,
     ) -> Result<Value> {
+        let adb = self.adb_cli();
         let serial = self.ensure_awake(name)?;
         {
             let map = self.inner.lock().unwrap();
@@ -914,9 +1103,7 @@ impl DaemonState {
             }
         }
         let remote_path = format!("/data/local/tmp/andromeda_rec_{}.mp4", now_ms());
-        let child = self
-            .adb
-            .spawn_screen_record(&serial, &remote_path, max_seconds, size, bit_rate)?;
+        let child = adb.spawn_screen_record(&serial, &remote_path, max_seconds, size, bit_rate)?;
 
         let mut map = self.inner.lock().unwrap();
         let entry = map.get_mut(name).ok_or_else(|| {
@@ -938,6 +1125,8 @@ impl DaemonState {
     }
 
     fn stop_screen_recording(&self, name: &str, out_path: Option<PathBuf>) -> Result<Value> {
+        let cfg = self.cfg();
+        let adb = self.adb_cli();
         let mut rec = {
             let mut map = self.inner.lock().unwrap();
             let entry = map.get_mut(name).ok_or_else(|| {
@@ -949,8 +1138,8 @@ impl DaemonState {
             })?
         };
         let local_path = out_path
-            .unwrap_or_else(|| self.config.logs_dir().join(format!("{name}-{}.mp4", now_ms())));
-        let bytes = self.adb.stop_and_pull_screen_record(
+            .unwrap_or_else(|| cfg.logs_dir().join(format!("{name}-{}.mp4", now_ms())));
+        let bytes = adb.stop_and_pull_screen_record(
             &rec.serial,
             &mut rec.child,
             &rec.remote_path,
@@ -985,7 +1174,7 @@ fn method_tier(method: &str) -> CapabilityTier {
         | "inspect_storage"
         | "get_audit_log"
         | "subscribe_events" => CapabilityTier::Observe,
-        "execute_adb_command" | "shutdown_daemon" => CapabilityTier::Admin,
+        "execute_adb_command" | "shutdown_daemon" | "bootstrap_sdk" => CapabilityTier::Admin,
         _ => CapabilityTier::Interact,
     }
 }

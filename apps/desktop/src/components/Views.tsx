@@ -1,6 +1,17 @@
 import type { AuditEntry, DoctorReport, StorageReport } from "@andromeda/shared";
-import { Check, Copy, Cpu, FolderOpen, RefreshCw, Shield, Sparkles, Terminal, Trash2 } from "lucide-react";
-import { useState } from "react";
+import {
+  Check,
+  Copy,
+  Cpu,
+  FolderOpen,
+  RefreshCw,
+  Save,
+  Shield,
+  Sparkles,
+  Terminal,
+  Trash2,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 
 import type { AndromedaConfigView, WorkspacePathsInfo } from "../api";
 import { formatRamMb, formatStorageBytes } from "../utils/format";
@@ -27,11 +38,15 @@ export function McpSetupView({
   paths,
   config,
   audit,
+  busy,
+  onToggleRawAdb,
   onRefreshAudit,
 }: {
   paths: WorkspacePathsInfo;
   config: AndromedaConfigView | null;
   audit: AuditEntry[];
+  busy: string | null;
+  onToggleRawAdb: (enabled: boolean) => void;
   onRefreshAudit: () => void;
 }) {
   const [clientTab, setClientTab] = useState<"claude" | "gemini" | "codex" | "cursor">("claude");
@@ -39,13 +54,22 @@ export function McpSetupView({
   const mcpSnippet = JSON.stringify(
     {
       mcpServers: {
-        andromeda: {
-          command: "node",
-          args: [paths.mcp_cli_path],
-          env: {
-            ANDROMEDA_DAEMON_BIN: paths.daemon_bin_path,
-          },
-        },
+        andromeda: paths.is_bundled_mcp
+          ? {
+              command: "node",
+              args: [paths.mcp_cli_path],
+            }
+          : paths.is_dev_repo
+            ? {
+                command: "node",
+                args: [paths.mcp_cli_path],
+                env: {
+                  ANDROMEDA_DAEMON_BIN: paths.daemon_bin_path,
+                },
+              }
+            : {
+                command: "andromeda-mcp",
+              },
       },
     },
     null,
@@ -94,10 +118,18 @@ export function McpSetupView({
             <Shield size={13} /> Permissions:{" "}
             <strong>{config?.mcp_security.enabled_tiers.join(", ") ?? "observe, interact"}</strong>
           </span>
-          <span className="tier-pill">
-            Raw ADB Shell:{" "}
-            <strong>{config?.mcp_security.allow_raw_adb ? "Enabled" : "Blocked (Safe Default)"}</strong>
-          </span>
+          <label className="tier-pill toggle-pill">
+            <input
+              type="checkbox"
+              disabled={busy !== null || !config}
+              checked={Boolean(config?.mcp_security.allow_raw_adb)}
+              onChange={(e) => onToggleRawAdb(e.target.checked)}
+            />
+            <span>
+              Raw ADB Shell:{" "}
+              <strong>{config?.mcp_security.allow_raw_adb ? "Enabled" : "Blocked (Safe)"}</strong>
+            </span>
+          </label>
         </div>
       </div>
 
@@ -140,7 +172,13 @@ export function McpSetupView({
   );
 }
 
-export function CliGuideView() {
+export function CliGuideView({
+  busy,
+  onInstallCliPath,
+}: {
+  busy: string | null;
+  onInstallCliPath: () => void;
+}) {
   const sections = [
     {
       title: "Setup & Devices",
@@ -200,9 +238,17 @@ export function CliGuideView() {
             MCP.
           </p>
         </div>
-        <span className="tier-pill mono">
-          <Terminal size={13} /> Run `andromeda --help` for all flags
-        </span>
+        <div className="dock-buttons">
+          <button
+            type="button"
+            className="btn-accent"
+            disabled={busy !== null}
+            onClick={onInstallCliPath}
+          >
+            <Terminal size={13} />
+            {busy === "install-cli" ? "Adding to PATH..." : "Add CLI to PATH"}
+          </button>
+        </div>
       </div>
 
       <div className="cli-sections">
@@ -230,6 +276,8 @@ export function DoctorPathsView({
   config,
   storage,
   busy,
+  onSaveConfig,
+  onBootstrapSdk,
   onPruneSnapshots,
   onCleanTmp,
   onRefresh,
@@ -238,17 +286,44 @@ export function DoctorPathsView({
   config: AndromedaConfigView | null;
   storage: StorageReport | null;
   busy: string | null;
+  onSaveConfig: (params: {
+    data_dir: string;
+    sdk_dir: string;
+    adb_path: string;
+    min_host_free_ram_mb: number;
+    idle_freeze_seconds: number;
+  }) => void;
+  onBootstrapSdk: () => void;
   onPruneSnapshots: () => void;
   onCleanTmp: () => void;
   onRefresh: () => void;
 }) {
+  const [dataDir, setDataDir] = useState(config?.paths.data_dir ?? "");
+  const [sdkDir, setSdkDir] = useState(config?.paths.sdk_dir ?? "");
+  const [adbPath, setAdbPath] = useState(config?.paths.adb_path ?? "");
+  const [minFreeMb, setMinFreeMb] = useState(config?.host_guardrails.min_host_free_ram_mb ?? 1200);
+  const [idleSec, setIdleSec] = useState(config?.host_guardrails.idle_freeze_seconds ?? 0);
+
+  useEffect(() => {
+    if (!config) return;
+    setDataDir(config.paths.data_dir);
+    setSdkDir(config.paths.sdk_dir);
+    setAdbPath(config.paths.adb_path);
+    setMinFreeMb(config.host_guardrails.min_host_free_ram_mb);
+    setIdleSec(config.host_guardrails.idle_freeze_seconds);
+  }, [config]);
+
   return (
     <div className="panel-grid">
       <div className="panel-card">
         <div className="panel-head">
           <div>
-            <h3>Environment Doctor</h3>
-            <p className="muted">Hardware acceleration, SDK isolation, and 8 GB host guardrails</p>
+            <h3>Environment & Paths Setup</h3>
+            <p className="muted">
+              {doctor?.sdk_status?.sdk_ready === false
+                ? "Android SDK not detected yet — point to your SDK folder and save."
+                : "Hardware acceleration, portable SDK paths, and 8 GB guardrails"}
+            </p>
           </div>
           <button type="button" className="btn-copy mono" onClick={onRefresh}>
             <RefreshCw size={13} /> Re-check
@@ -268,29 +343,86 @@ export function DoctorPathsView({
             <span>Host RAM</span>
             <strong>
               {doctor
-                ? `${formatRamMb(doctor.host_memory.available_mb)} free / ${formatRamMb(doctor.host_memory.total_mb)} total (floor: ${formatRamMb(config?.host_guardrails.min_host_free_ram_mb ?? 1200)})`
+                ? `${formatRamMb(doctor.host_memory.available_mb)} free / ${formatRamMb(doctor.host_memory.total_mb)} total`
                 : "..."}
             </strong>
           </div>
           <div>
-            <span>Auto-Freeze</span>
-            <strong>{config ? `${config.host_guardrails.idle_freeze_seconds}s idle` : "..."}</strong>
-          </div>
-          <div>
-            <span>
-              <FolderOpen size={13} /> Data Root
-            </span>
-            <strong>{config?.paths.data_dir ?? "..."}</strong>
-          </div>
-          <div>
-            <span>SDK Dir</span>
-            <strong>{doctor?.sdk_dir ?? "..."}</strong>
-          </div>
-          <div>
-            <span>ADB Binary</span>
-            <strong>{doctor?.adb_path ?? "..."}</strong>
+            <span>Installed Images ({doctor?.host_abi ?? "x86_64"})</span>
+            <strong>
+              {doctor?.installed_images && doctor.installed_images.length > 0
+                ? doctor.installed_images.map((s) => s.replace("system-images;", "")).join(", ")
+                : "None detected"}
+            </strong>
           </div>
         </div>
+
+        <form
+          className="settings-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSaveConfig({
+              data_dir: dataDir,
+              sdk_dir: sdkDir,
+              adb_path: adbPath,
+              min_host_free_ram_mb: Number(minFreeMb),
+              idle_freeze_seconds: Number(idleSec),
+            });
+          }}
+        >
+          <label>
+            <span>
+              <FolderOpen size={12} /> Data & AVDs Folder
+            </span>
+            <input value={dataDir} onChange={(e) => setDataDir(e.target.value)} required />
+          </label>
+          <label>
+            <span>Android SDK Dir</span>
+            <input value={sdkDir} onChange={(e) => setSdkDir(e.target.value)} required />
+          </label>
+          <label>
+            <span>ADB Binary Path</span>
+            <input value={adbPath} onChange={(e) => setAdbPath(e.target.value)} required />
+          </label>
+          <div className="settings-row-2">
+            <label>
+              <span>Min Free Host RAM (MB)</span>
+              <input
+                type="number"
+                min={256}
+                step={1}
+                value={minFreeMb}
+                onChange={(e) => setMinFreeMb(Number(e.target.value))}
+              />
+            </label>
+            <label>
+              <span>Auto-Freeze Idle (sec)</span>
+              <input
+                type="number"
+                min={0}
+                step={1}
+                value={idleSec}
+                onChange={(e) => setIdleSec(Number(e.target.value))}
+              />
+            </label>
+          </div>
+          <div className="settings-actions">
+            {doctor?.sdk_status?.sdk_ready === false && (
+              <button
+                type="button"
+                className="btn-copy"
+                disabled={busy !== null}
+                onClick={onBootstrapSdk}
+              >
+                {busy === "bootstrap-sdk" ? "Installing SDK..." : "Install Android SDK (~350 MB)"}
+              </button>
+            )}
+            <button type="submit" className="btn-accent" disabled={busy !== null || !config}>
+              <Save size={14} />
+              {busy === "save-config" ? "Saving..." : "Save to andromeda.toml"}
+            </button>
+          </div>
+        </form>
       </div>
 
       <div className="panel-card">

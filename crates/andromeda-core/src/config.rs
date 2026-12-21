@@ -56,12 +56,25 @@ pub struct McpSecurityConfig {
     pub audit_log_path: PathBuf,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SdkStatus {
+    pub sdk_ready: bool,
+    pub emulator_found: bool,
+    pub adb_found: bool,
+    pub avdmanager_found: bool,
+    pub sdkmanager_found: bool,
+    pub missing_reason: Option<String>,
+}
+
 impl Default for PathsConfig {
     fn default() -> Self {
+        let data_dir = default_data_dir();
+        let sdk_dir = default_sdk_dir();
+        let adb_path = default_adb_path(&sdk_dir);
         Self {
-            data_dir: PathBuf::from(r"D:\andromeda-data"),
-            sdk_dir: PathBuf::from(r"D:\Android\sdk"),
-            adb_path: PathBuf::from(r"E:\Android\sdk\platform-tools\adb.exe"),
+            data_dir,
+            sdk_dir,
+            adb_path,
             avd_dir: None,
             tmp_dir: None,
             logs_dir: None,
@@ -75,7 +88,7 @@ impl Default for HostGuardrailsConfig {
             min_host_free_ram_mb: 1200,
             max_device_ram_mb: 2048,
             max_device_cores: 4,
-            idle_freeze_seconds: 600,
+            idle_freeze_seconds: 0,
         }
     }
 }
@@ -97,11 +110,12 @@ impl Default for DefaultsConfig {
 
 impl Default for McpSecurityConfig {
     fn default() -> Self {
+        let data_dir = default_data_dir();
         Self {
             enabled_tiers: vec!["observe".to_string(), "interact".to_string()],
             allow_raw_adb: false,
             raw_adb_allowlist: Vec::new(),
-            audit_log_path: PathBuf::from(r"D:\andromeda-data\logs\mcp-audit.jsonl"),
+            audit_log_path: data_dir.join("logs").join("mcp-audit.jsonl"),
         }
     }
 }
@@ -118,28 +132,49 @@ impl Default for AndromedaConfig {
 }
 
 impl AndromedaConfig {
+    pub fn config_search_paths() -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        if let Ok(env_cfg) = std::env::var("ANDROMEDA_CONFIG") {
+            let trimmed = env_cfg.trim();
+            if !trimmed.is_empty() {
+                out.push(PathBuf::from(trimmed));
+            }
+        }
+        out.push(PathBuf::from("andromeda.toml"));
+        if let Some(os_cfg) = os_config_file() {
+            out.push(os_cfg);
+        }
+        let legacy = PathBuf::from(r"D:\andromeda-data\andromeda.toml");
+        if legacy.exists() {
+            out.push(legacy);
+        }
+        out
+    }
+
+    pub fn resolve_write_path(explicit: Option<&Path>) -> PathBuf {
+        if let Some(p) = explicit {
+            return p.to_path_buf();
+        }
+        if let Ok(env_cfg) = std::env::var("ANDROMEDA_CONFIG") {
+            let trimmed = env_cfg.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed);
+            }
+        }
+        let cwd_cfg = PathBuf::from("andromeda.toml");
+        if cwd_cfg.exists() {
+            return cwd_cfg;
+        }
+        if let Some(os_cfg) = os_config_file() {
+            return os_cfg;
+        }
+        self_fallback_config_path()
+    }
+
     pub fn load_or_default(path: Option<&Path>) -> Result<Self> {
         let candidate = match path {
             Some(p) => Some(p.to_path_buf()),
-            None => {
-                if let Ok(env_cfg) = std::env::var("ANDROMEDA_CONFIG") {
-                    let p = PathBuf::from(env_cfg);
-                    if p.exists() {
-                        Some(p)
-                    } else {
-                        None
-                    }
-                } else if Path::new("andromeda.toml").exists() {
-                    Some(PathBuf::from("andromeda.toml"))
-                } else {
-                    let data_cfg = PathBuf::from(r"D:\andromeda-data\andromeda.toml");
-                    if data_cfg.exists() {
-                        Some(data_cfg)
-                    } else {
-                        None
-                    }
-                }
-            }
+            None => Self::config_search_paths().into_iter().find(|p| p.exists()),
         };
 
         match candidate {
@@ -158,11 +193,40 @@ impl AndromedaConfig {
         }
     }
 
+    pub fn save(&self, path: Option<&Path>) -> Result<PathBuf> {
+        self.validate()?;
+        let target = Self::resolve_write_path(path);
+        if let Some(parent) = target.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+        let encoded = toml::to_string_pretty(self)
+            .map_err(|e| AndromedaError::Config(format!("Failed serializing config: {e}")))?;
+        fs::write(&target, encoded)?;
+        Ok(target)
+    }
+
     pub fn avd_dir(&self) -> PathBuf {
         self.paths
             .avd_dir
             .clone()
             .unwrap_or_else(|| self.paths.data_dir.join("avd"))
+    }
+
+    pub fn all_avd_roots(&self) -> Vec<PathBuf> {
+        let primary = self.avd_dir();
+        let mut roots = vec![primary.clone()];
+        if let Some(studio) = studio_avd_dir() {
+            if studio.exists() && studio != primary {
+                roots.push(studio);
+            }
+        }
+        roots
+    }
+
+    pub fn optimized_state_path(&self) -> PathBuf {
+        self.paths.data_dir.join("optimized-avds.json")
     }
 
     pub fn android_user_home(&self) -> PathBuf {
@@ -192,21 +256,60 @@ impl AndromedaConfig {
     }
 
     pub fn avdmanager_bin(&self) -> PathBuf {
-        if cfg!(windows) {
-            self.paths
-                .sdk_dir
-                .join("cmdline-tools")
-                .join("latest")
-                .join("bin")
-                .join("avdmanager.bat")
+        let name = if cfg!(windows) {
+            "avdmanager.bat"
         } else {
-            self.paths
-                .sdk_dir
-                .join("cmdline-tools")
-                .join("latest")
-                .join("bin")
-                .join("avdmanager")
+            "avdmanager"
+        };
+        let latest = self
+            .paths
+            .sdk_dir
+            .join("cmdline-tools")
+            .join("latest")
+            .join("bin")
+            .join(name);
+        if latest.exists() {
+            return latest;
         }
+        // Scan versioned cmdline-tools/<ver>/bin if `latest` isn't present.
+        let tools_dir = self.paths.sdk_dir.join("cmdline-tools");
+        if let Ok(entries) = fs::read_dir(&tools_dir) {
+            for entry in entries.flatten() {
+                let candidate = entry.path().join("bin").join(name);
+                if candidate.exists() {
+                    return candidate;
+                }
+            }
+        }
+        latest
+    }
+
+    pub fn sdkmanager_bin(&self) -> PathBuf {
+        let name = if cfg!(windows) {
+            "sdkmanager.bat"
+        } else {
+            "sdkmanager"
+        };
+        let latest = self
+            .paths
+            .sdk_dir
+            .join("cmdline-tools")
+            .join("latest")
+            .join("bin")
+            .join(name);
+        if latest.exists() {
+            return latest;
+        }
+        let tools_dir = self.paths.sdk_dir.join("cmdline-tools");
+        if let Ok(entries) = fs::read_dir(&tools_dir) {
+            for entry in entries.flatten() {
+                let candidate = entry.path().join("bin").join(name);
+                if candidate.exists() {
+                    return candidate;
+                }
+            }
+        }
+        latest
     }
 
     pub fn ensure_data_dirs(&self) -> Result<()> {
@@ -233,17 +336,41 @@ impl AndromedaConfig {
                 "max_device_cores must be >= 1".to_string(),
             ));
         }
-        if !self.emulator_exe().exists() {
-            return Err(AndromedaError::SdkNotFound(format!(
+        Ok(())
+    }
+
+    pub fn sdk_status(&self) -> SdkStatus {
+        let emulator_found = self.emulator_exe().exists();
+        let adb_found = self.paths.adb_path.exists();
+        let avdmanager_found = self.avdmanager_bin().exists();
+        let sdkmanager_found = self.sdkmanager_bin().exists();
+        let missing_reason = if !emulator_found {
+            Some(format!(
                 "Emulator binary not found at {}",
                 self.emulator_exe().display()
-            )));
-        }
-        if !self.paths.adb_path.exists() {
-            return Err(AndromedaError::SdkNotFound(format!(
+            ))
+        } else if !adb_found {
+            Some(format!(
                 "ADB binary not found at {}",
                 self.paths.adb_path.display()
-            )));
+            ))
+        } else {
+            None
+        };
+        SdkStatus {
+            sdk_ready: emulator_found && adb_found,
+            emulator_found,
+            adb_found,
+            avdmanager_found,
+            sdkmanager_found,
+            missing_reason,
+        }
+    }
+
+    pub fn ensure_sdk_ready(&self) -> Result<()> {
+        let st = self.sdk_status();
+        if let Some(reason) = st.missing_reason {
+            return Err(AndromedaError::SdkNotFound(reason));
         }
         Ok(())
     }
@@ -251,8 +378,12 @@ impl AndromedaConfig {
     /// Environment overrides applied to every spawned SDK/emulator/ADB process
     /// so temp files, crash databases, and AVDs never leak onto C:\.
     pub fn child_env(&self) -> Vec<(String, String)> {
+        self.child_env_for_avd_home(&self.avd_dir())
+    }
+
+    pub fn child_env_for_avd_home(&self, avd_home: &Path) -> Vec<(String, String)> {
         let sdk = self.paths.sdk_dir.to_string_lossy().into_owned();
-        let avd = self.avd_dir().to_string_lossy().into_owned();
+        let avd = avd_home.to_string_lossy().into_owned();
         let user_home = self.android_user_home().to_string_lossy().into_owned();
         let tmp = self.tmp_dir().to_string_lossy().into_owned();
 
@@ -327,6 +458,152 @@ pub fn find_profile(id: &str) -> Option<&'static DeviceProfilePreset> {
         .find(|p| p.id.eq_ignore_ascii_case(id))
 }
 
+fn default_data_dir() -> PathBuf {
+    if let Ok(env_dir) = std::env::var("ANDROMEDA_DATA_DIR") {
+        let trimmed = env_dir.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    let legacy = PathBuf::from(r"D:\andromeda-data");
+    if legacy.exists() {
+        return legacy;
+    }
+    if cfg!(windows) {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            return PathBuf::from(local).join("Andromeda").join("data");
+        }
+    } else if cfg!(target_os = "macos") {
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home)
+                .join("Library")
+                .join("Application Support")
+                .join("Andromeda")
+                .join("data");
+        }
+    } else if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
+        if !xdg.trim().is_empty() {
+            return PathBuf::from(xdg).join("andromeda");
+        }
+    } else if let Ok(home) = std::env::var("HOME") {
+        return PathBuf::from(home).join(".local").join("share").join("andromeda");
+    }
+    PathBuf::from(".andromeda-data")
+}
+
+fn default_sdk_dir() -> PathBuf {
+    for var in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
+        if let Ok(val) = std::env::var(var) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                let p = PathBuf::from(trimmed);
+                if p.exists() {
+                    return p;
+                }
+            }
+        }
+    }
+    let legacy = PathBuf::from(r"D:\Android\sdk");
+    if legacy.exists() {
+        return legacy;
+    }
+    if cfg!(windows) {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            return PathBuf::from(local).join("Android").join("Sdk");
+        }
+    } else if cfg!(target_os = "macos") {
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home).join("Library").join("Android").join("sdk");
+        }
+    } else if let Ok(home) = std::env::var("HOME") {
+        return PathBuf::from(home).join("Android").join("Sdk");
+    }
+    PathBuf::from("android-sdk")
+}
+
+fn default_adb_path(sdk_dir: &Path) -> PathBuf {
+    if let Ok(val) = std::env::var("ANDROMEDA_ADB_PATH") {
+        let trimmed = val.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    let exe = if cfg!(windows) { "adb.exe" } else { "adb" };
+    let in_sdk = sdk_dir.join("platform-tools").join(exe);
+    if in_sdk.exists() {
+        return in_sdk;
+    }
+    if let Some(found) = find_on_path(exe) {
+        return found;
+    }
+    let legacy = PathBuf::from(r"E:\Android\sdk\platform-tools\adb.exe");
+    if legacy.exists() {
+        return legacy;
+    }
+    in_sdk
+}
+
+fn find_on_path(bin: &str) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(bin);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+pub fn studio_avd_dir() -> Option<PathBuf> {
+    if cfg!(windows) {
+        std::env::var("USERPROFILE")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(|h| PathBuf::from(h).join(".android").join("avd"))
+    } else {
+        std::env::var("HOME")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(|h| PathBuf::from(h).join(".android").join("avd"))
+    }
+}
+
+fn os_config_file() -> Option<PathBuf> {
+    if cfg!(windows) {
+        std::env::var("APPDATA")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(|d| PathBuf::from(d).join("Andromeda").join("andromeda.toml"))
+    } else if cfg!(target_os = "macos") {
+        std::env::var("HOME")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(|h| {
+                PathBuf::from(h)
+                    .join("Library")
+                    .join("Application Support")
+                    .join("Andromeda")
+                    .join("andromeda.toml")
+            })
+    } else {
+        std::env::var("XDG_CONFIG_HOME")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var("HOME")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|h| PathBuf::from(h).join(".config"))
+            })
+            .map(|d| d.join("andromeda").join("andromeda.toml"))
+    }
+}
+
+fn self_fallback_config_path() -> PathBuf {
+    PathBuf::from("andromeda.toml")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,14 +618,26 @@ mod tests {
     }
 
     #[test]
-    fn defaults_isolate_storage_off_c_drive() {
-        let cfg = AndromedaConfig::default();
-        assert!(cfg.paths.data_dir.starts_with(r"D:\"));
-        assert!(cfg.paths.sdk_dir.starts_with(r"D:\"));
-        assert!(cfg.paths.adb_path.starts_with(r"E:\"));
+    fn child_env_isolates_paths_from_config() {
+        let mut cfg = AndromedaConfig::default();
+        cfg.paths.data_dir = PathBuf::from("test-data-root");
+        cfg.paths.sdk_dir = PathBuf::from("test-sdk-root");
         let env = cfg.child_env();
-        assert!(env.iter().any(|(k, v)| k == "TEMP" && v.starts_with(r"D:\")));
-        assert!(env.iter().any(|(k, v)| k == "ANDROID_AVD_HOME" && v.starts_with(r"D:\")));
+        assert!(env.iter().any(|(k, v)| k == "TEMP" && v.contains("test-data-root")));
+        assert!(env.iter().any(|(k, v)| k == "ANDROID_AVD_HOME" && v.contains("test-data-root")));
+        assert!(env.iter().any(|(k, v)| k == "ANDROID_HOME" && v == "test-sdk-root"));
+    }
+
+    #[test]
+    fn allows_missing_sdk_in_validate_and_reports_sdk_status() {
+        let mut cfg = AndromedaConfig::default();
+        cfg.paths.sdk_dir = PathBuf::from("nonexistent-sdk-dir-xyz");
+        cfg.paths.adb_path = PathBuf::from("nonexistent-adb-xyz");
+        assert!(cfg.validate().is_ok());
+        let st = cfg.sdk_status();
+        assert!(!st.sdk_ready);
+        assert!(st.missing_reason.is_some());
+        assert!(cfg.ensure_sdk_ready().is_err());
     }
 
     #[test]

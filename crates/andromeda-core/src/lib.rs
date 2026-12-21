@@ -3,6 +3,7 @@ pub mod audit;
 pub mod config;
 pub mod error;
 pub mod ipc;
+pub mod provision;
 pub mod resources;
 pub mod runtime;
 pub mod storage;

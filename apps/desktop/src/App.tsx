@@ -5,28 +5,56 @@ import type {
   ManagedDeviceView,
   StorageReport,
 } from "@andromeda/shared";
-import { Blocks, HardDrive, Smartphone, Terminal } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Blocks, ChevronLeft, ChevronRight, HardDrive, Smartphone, Terminal } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   type AndromedaConfigView,
   desktopApi,
   getWorkspacePaths,
+  installCliToPath,
   isTauriRuntime,
   subscribeDaemonEvents,
   type WorkspacePathsInfo,
 } from "./api";
 import { ActionDock } from "./components/ActionDock";
-import { PhoneModelCard, SHELF_MODELS, type ShelfModelSpec } from "./components/PhoneModelCard";
+import {
+  buildPinnedCardSpec,
+  PhoneModelCard,
+  SHELF_MODELS,
+  type ShelfModelSpec,
+} from "./components/PhoneModelCard";
 import { CliGuideView, DoctorPathsView, McpSetupView } from "./components/Views";
 import { formatRamMb } from "./utils/format";
 
 type NavTab = "shelf" | "mcp" | "cli" | "doctor";
 
+const PINNED_STORAGE_KEY = "andromeda.pinned_custom_avds.v1";
+const PRESET_AVD_NAMES = new Set([
+  "andromeda_lean_a15",
+  "andromeda_pixel_a15",
+  "andromeda_lean_a14",
+]);
+
+function loadPinnedNames(): string[] {
+  try {
+    const raw = localStorage.getItem(PINNED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string" && !PRESET_AVD_NAMES.has(x))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export function App() {
   const [tab, setTab] = useState<NavTab>("shelf");
   const [selectedModelId, setSelectedModelId] = useState<string>("lean-a15");
   const [selectedCustomName, setSelectedCustomName] = useState<string>("");
+  const [pinnedNames, setPinnedNames] = useState<string[]>(() => loadPinnedNames());
+  const shelfRef = useRef<HTMLDivElement | null>(null);
   const [devices, setDevices] = useState<ManagedDeviceView[]>([]);
   const [hostFreeMb, setHostFreeMb] = useState<number | null>(null);
   const [hostTotalMb, setHostTotalMb] = useState<number | null>(null);
@@ -39,6 +67,7 @@ export function App() {
     mcp_cli_path: "d:\\Andromeda\\packages\\mcp\\dist\\src\\cli.js",
     daemon_bin_path: "d:\\Andromeda\\target\\debug\\andromed.exe",
     repo_root: "d:\\Andromeda",
+    is_dev_repo: true,
   });
   const [headlessMode, setHeadlessMode] = useState(false);
   const [ignoreGuardrail, setIgnoreGuardrail] = useState(false);
@@ -46,11 +75,55 @@ export function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ kind: "info" | "error"; text: string } | null>(null);
 
-  const activeSpec = SHELF_MODELS.find((m) => m.id === selectedModelId) ?? SHELF_MODELS[0];
+  const shelfCards = useMemo(() => {
+    const presets = SHELF_MODELS.filter((m) => m.id !== "custom");
+    const customTemplate = SHELF_MODELS.find((m) => m.id === "custom")!;
+    const pinnedCards = pinnedNames
+      .map((name) => devices.find((d) => d.name === name))
+      .filter((d): d is ManagedDeviceView => Boolean(d))
+      .map((dev, idx) => buildPinnedCardSpec(dev, presets.length + idx + 1));
+    return [
+      ...presets,
+      ...pinnedCards,
+      {
+        ...customTemplate,
+        num: String(presets.length + pinnedCards.length + 1).padStart(2, "0"),
+      },
+    ];
+  }, [devices, pinnedNames]);
+
+  const activeSpec = shelfCards.find((m) => m.id === selectedModelId) ?? shelfCards[0];
   const activeDeviceName =
     activeSpec.id === "custom"
       ? selectedCustomName || devices[0]?.name || ""
       : activeSpec.targetAvdName;
+
+  const pinCustomAvd = useCallback((name: string) => {
+    if (!name || PRESET_AVD_NAMES.has(name)) return;
+    setPinnedNames((prev) => {
+      if (prev.includes(name)) return prev;
+      const next = [...prev, name];
+      try {
+        localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setSelectedModelId(`pinned:${name}`);
+    setTimeout(() => {
+      shelfRef.current?.scrollBy({ left: 260, behavior: "smooth" });
+    }, 60);
+  }, []);
+
+  const unpinCustomAvd = useCallback((name: string) => {
+    setPinnedNames((prev) => {
+      const next = prev.filter((n) => n !== name);
+      try {
+        localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setSelectedModelId((curr) => (curr === `pinned:${name}` ? "custom" : curr));
+  }, []);
 
   const refreshCore = useCallback(async () => {
     const p = await getWorkspacePaths();
@@ -89,16 +162,18 @@ export function App() {
     }
 
     try {
-      const [devs, res, cfg] = await Promise.all([
+      const [devs, res, cfg, doc] = await Promise.all([
         desktopApi.listDevices(),
         desktopApi.getResourceUsage(activeDeviceName || undefined),
         desktopApi.getConfig(),
+        desktopApi.getDoctor(),
       ]);
       setDevices(devs);
       setHostFreeMb(res.host.available_mb);
       setHostTotalMb(res.host.total_mb);
       setUsage(res);
       setConfig(cfg);
+      setDoctor(doc);
       if (!selectedCustomName && devs.length > 0) {
         setSelectedCustomName(devs[0].name);
       }
@@ -206,6 +281,18 @@ export function App() {
     },
   };
 
+  const isProfileImageInstalled = (spec: ShelfModelSpec): boolean => {
+    if (spec.id === "custom") return true;
+    const images = doctor?.installed_images;
+    if (!images) return true;
+    const abi = doctor?.host_abi ?? "x86_64";
+    const expected = `system-images;android-${spec.apiLevel};${spec.flavor};${abi}`;
+    return images.includes(expected);
+  };
+
+  const sdkReady = doctor?.sdk_status?.sdk_ready ?? true;
+  const sdkmanagerFound = doctor?.sdk_status?.sdkmanager_found ?? false;
+
   return (
     <div className="app-layout">
       <div className="noise-layer" aria-hidden="true" />
@@ -294,34 +381,90 @@ export function App() {
         )}
 
         <main className="main-stage">
+          {tab === "shelf" && !sdkReady && (
+            <div className="sdk-setup-banner">
+              <div>
+                <strong>Android SDK not detected</strong>
+                <span className="mono">
+                  {doctor?.sdk_status?.missing_reason ?? "Install Platform-Tools & Emulator (~350 MB) or point to an existing SDK."}
+                </span>
+              </div>
+              <div className="dock-buttons">
+                <button
+                  type="button"
+                  className="btn-accent"
+                  disabled={busy !== null}
+                  onClick={() =>
+                    void runAction(
+                      "bootstrap-sdk",
+                      "Installed Android SDK (ADB & Emulator)",
+                      () => desktopApi.bootstrapSdk(),
+                    )
+                  }
+                >
+                  {busy === "bootstrap-sdk" ? "Installing SDK..." : "Install Android SDK (~350 MB)"}
+                </button>
+                <button type="button" className="btn-copy" onClick={() => setTab("doctor")}>
+                  Storage &amp; Setup
+                </button>
+              </div>
+            </div>
+          )}
+
           {tab === "shelf" && (
             <div className="shelf-backdrop-wrap">
               <div className="shelf-watermark" aria-hidden="true">
                 LIGHTER
               </div>
-              <div className="phone-shelf">
-                {SHELF_MODELS.map((spec) => {
-                  const dev =
-                    spec.id === "custom"
-                      ? devices.find((d) => d.name === selectedCustomName) ?? devices[0]
-                      : devices.find((d) => d.name === spec.targetAvdName);
-                  return (
-                    <PhoneModelCard
-                      key={spec.id}
-                      spec={spec}
-                      device={dev}
-                      selected={selectedModelId === spec.id}
-                      onSelect={() => setSelectedModelId(spec.id)}
-                    />
-                  );
-                })}
+              <div className="shelf-slider-shell">
+                {shelfCards.length > 4 && (
+                  <button
+                    type="button"
+                    className="shelf-nav-btn left"
+                    aria-label="Scroll models left"
+                    onClick={() => shelfRef.current?.scrollBy({ left: -260, behavior: "smooth" })}
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                )}
+                <div className="phone-shelf" ref={shelfRef}>
+                  {shelfCards.map((spec) => {
+                    const dev =
+                      spec.id === "custom"
+                        ? devices.find((d) => d.name === selectedCustomName) ?? devices[0]
+                        : devices.find((d) => d.name === spec.targetAvdName);
+                    return (
+                      <PhoneModelCard
+                        key={spec.id}
+                        spec={spec}
+                        device={dev}
+                        imageInstalled={isProfileImageInstalled(spec)}
+                        selected={selectedModelId === spec.id}
+                        onSelect={() => setSelectedModelId(spec.id)}
+                      />
+                    );
+                  })}
+                </div>
+                {shelfCards.length > 4 && (
+                  <button
+                    type="button"
+                    className="shelf-nav-btn right"
+                    aria-label="Scroll models right"
+                    onClick={() => shelfRef.current?.scrollBy({ left: 260, behavior: "smooth" })}
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                )}
               </div>
 
               <ActionDock
                 spec={activeSpec}
                 devices={devices}
                 selectedCustomName={selectedCustomName}
-                onSelectCustomName={setSelectedCustomName}
+                onSelectCustomName={(name) => {
+                  setSelectedCustomName(name);
+                  pinCustomAvd(name);
+                }}
                 metrics={usage?.device ?? null}
                 busy={busy}
                 headlessMode={headlessMode}
@@ -329,6 +472,16 @@ export function App() {
                 ignoreGuardrail={ignoreGuardrail}
                 onToggleIgnoreGuardrail={setIgnoreGuardrail}
                 playstoreEnabled={playstoreEnabled}
+                imageInstalled={isProfileImageInstalled(activeSpec)}
+                sdkReady={sdkReady}
+                sdkmanagerFound={sdkmanagerFound}
+                onInstallImage={(apiLevel, flavor) =>
+                  void runAction(
+                    "install-image",
+                    `Installed Android ${apiLevel} (${flavor}) system image`,
+                    () => desktopApi.installProfileImage(apiLevel, flavor),
+                  )
+                }
                 onTogglePlaystore={(runningName, enabled) => {
                   if (!runningName) {
                     setPlaystoreEnabled(enabled);
@@ -359,7 +512,7 @@ export function App() {
                     desktopApi.startDevice({
                       name,
                       headless: headlessMode,
-                      snapshot: true,
+                      snapshot: headlessMode,
                       ignore_guardrail: ignoreGuardrail,
                       ...(activeSpec.hasPlayStore ? { playstore_enabled: playstoreEnabled } : {}),
                     }),
@@ -374,7 +527,7 @@ export function App() {
                     await desktopApi.startDevice({
                       name: spec.targetAvdName,
                       headless: headlessMode,
-                      snapshot: true,
+                      snapshot: headlessMode,
                       ignore_guardrail: ignoreGuardrail,
                       ...(spec.hasPlayStore ? { playstore_enabled: playstoreEnabled } : {}),
                     });
@@ -384,6 +537,7 @@ export function App() {
                   void runAction("create", `Created AVD '${params.name}'`, async () => {
                     await desktopApi.createDevice(params);
                     setSelectedCustomName(params.name);
+                    pinCustomAvd(params.name);
                   })
                 }
                 onFreeze={(name) =>
@@ -396,10 +550,22 @@ export function App() {
                     desktopApi.stopDevice(name, false),
                   )
                 }
-                onDelete={(name) =>
-                  void runAction("delete", `Deleted '${name}'`, () =>
-                    desktopApi.deleteDevice(name),
+                onOptimize={(name) =>
+                  void runAction("optimize", `Optimized '${name}' (paused background bloat, animations kept 1.0x)`, () =>
+                    desktopApi.optimizeDevice(name, true, ignoreGuardrail),
                   )
+                }
+                onUnoptimize={(name) =>
+                  void runAction("optimize", `Restored stock defaults on '${name}'`, () =>
+                    desktopApi.unoptimizeDevice(name, ignoreGuardrail),
+                  )
+                }
+                onUnpin={unpinCustomAvd}
+                onDelete={(name) =>
+                  void runAction("delete", `Deleted '${name}'`, async () => {
+                    await desktopApi.deleteDevice(name);
+                    unpinCustomAvd(name);
+                  })
                 }
               />
             </div>
@@ -410,11 +576,28 @@ export function App() {
               paths={paths}
               config={config}
               audit={audit}
+              busy={busy}
+              onToggleRawAdb={(enabled) =>
+                void runAction(
+                  "save-config",
+                  `Raw ADB shell ${enabled ? "enabled" : "blocked"}`,
+                  () => desktopApi.updateConfig({ allow_raw_adb: enabled }),
+                )
+              }
               onRefreshAudit={() => void refreshAux()}
             />
           )}
 
-          {tab === "cli" && <CliGuideView />}
+          {tab === "cli" && (
+            <CliGuideView
+              busy={busy}
+              onInstallCliPath={() =>
+                void runAction("install-cli", "Added Andromeda CLI to your User PATH (open a new terminal to run `andromeda`)", async () => {
+                  await installCliToPath();
+                })
+              }
+            />
+          )}
 
           {tab === "doctor" && (
             <DoctorPathsView
@@ -422,6 +605,18 @@ export function App() {
               config={config}
               storage={storage}
               busy={busy}
+              onSaveConfig={(params) =>
+                void runAction("save-config", "Saved settings to andromeda.toml", () =>
+                  desktopApi.updateConfig(params),
+                )
+              }
+              onBootstrapSdk={() =>
+                void runAction(
+                  "bootstrap-sdk",
+                  "Installed Android SDK (ADB & Emulator)",
+                  () => desktopApi.bootstrapSdk(),
+                )
+              }
               onRefresh={() => void refreshAux()}
               onCleanTmp={() =>
                 void runAction("clean", "Cleaned temporary emulator caches", () =>

@@ -374,17 +374,66 @@ body,
   z-index: 0;
 }
 
+.shelf-slider-shell {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+}
+
 .phone-shelf {
   position: relative;
   z-index: 1;
   width: 100%;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(175px, 1fr));
+  display: flex;
   gap: 20px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  padding: 18px 6px 6px;
+  margin-top: -18px;
   perspective: 1200px;
 }
 
+.phone-shelf::-webkit-scrollbar {
+  display: none;
+}
+
+.shelf-nav-btn {
+  position: absolute;
+  top: 120px;
+  z-index: 5;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: rgba(22, 23, 27, 0.92);
+  border: 1.5px solid var(--border-ink);
+  color: var(--text-primary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.shelf-nav-btn:hover {
+  border-color: var(--text-primary);
+  transform: scale(1.06);
+}
+
+.shelf-nav-btn.left {
+  left: -10px;
+}
+
+.shelf-nav-btn.right {
+  right: -10px;
+}
+
 .tilt-phone-card {
+  flex: 0 0 calc((100% - 60px) / 4);
+  min-width: 175px;
+  scroll-snap-align: start;
   background: none;
   border: 0;
   padding: 0;
@@ -1055,6 +1104,86 @@ body,
   color: var(--text-primary);
 }
 
+.toggle-pill {
+  cursor: pointer;
+}
+
+.toggle-pill input {
+  accent-color: #b8f056;
+}
+
+.sdk-setup-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(247, 201, 72, 0.08);
+  border: 1.5px solid rgba(247, 201, 72, 0.35);
+}
+
+.sdk-setup-banner > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sdk-setup-banner strong {
+  color: #fde68a;
+  font-size: 0.9rem;
+}
+
+.sdk-setup-banner span {
+  color: var(--text-muted);
+  font-size: 0.74rem;
+}
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #262830;
+}
+
+.settings-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.settings-form label span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.settings-form input {
+  background: var(--bg-inset);
+  border: 1.5px solid var(--border-ink);
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+}
+
+.settings-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+
 .audit-list {
   display: flex;
   flex-direction: column;
@@ -1240,7 +1369,7 @@ body,
   .side-link {
     width: auto;
   }
-  .phone-shelf {
-    grid-template-columns: repeat(2, minmax(155px, 1fr));
+  .tilt-phone-card {
+    flex: 0 0 calc((100% - 20px) / 2);
   }
 }

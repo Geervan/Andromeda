@@ -144,7 +144,19 @@ export function resolveDaemonBin(explicitPath?: string): string {
   }
 
   const exeName = process.platform === "win32" ? "andromed.exe" : "andromed";
-  const here = path.dirname(fileURLToPath(import.meta.url));
+  const here =
+    typeof __filename !== "undefined"
+      ? path.dirname(__filename)
+      : path.dirname(fileURLToPath(import.meta.url));
+  const siblingBin = path.join(here, exeName);
+  try {
+    if (fs.statSync(siblingBin).isFile()) {
+      return siblingBin;
+    }
+  } catch {
+    // Not a side-by-side bundled binary.
+  }
+
   const searchRoots = [process.cwd(), path.resolve(here, "../../..")];
   const candidates: Array<{ file: string; mtimeMs: number }> = [];
 
