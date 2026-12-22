@@ -16,6 +16,7 @@ import {
   getWorkspacePaths,
   installCliToPath,
   isTauriRuntime,
+  type StorageLocationView,
   subscribeDaemonEvents,
   type WorkspacePathsInfo,
 } from "./api";
@@ -27,7 +28,7 @@ import {
   type ShelfModelSpec,
 } from "./components/PhoneModelCard";
 import { CliGuideView, DoctorPathsView, McpSetupView } from "./components/Views";
-import { formatRamMb } from "./utils/format";
+import { formatRamMb, formatStorageBytes } from "./utils/format";
 
 type NavTab = "shelf" | "mcp" | "cli" | "doctor";
 
@@ -77,6 +78,12 @@ export function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgressInfo | null>(null);
   const [banner, setBanner] = useState<{ kind: "info" | "error"; text: string } | null>(null);
+  const [drivePicker, setDrivePicker] = useState<{
+    locations: StorageLocationView[];
+    selectedId: string;
+    customSdkDir: string;
+    customDataDir: string;
+  } | null>(null);
 
   const shelfCards = useMemo(() => {
     const presets = SHELF_MODELS.filter((m) => m.id !== "custom");
@@ -308,6 +315,42 @@ export function App() {
   const sdkReady = doctor?.sdk_status?.sdk_ready ?? true;
   const sdkmanagerFound = doctor?.sdk_status?.sdkmanager_found ?? false;
 
+  const startSdkInstall = async (sdkDir?: string, dataDir?: string) => {
+    await runAction(
+      "bootstrap-sdk",
+      "Installed Android SDK (ADB & Emulator)",
+      async () => {
+        if (sdkDir || dataDir) {
+          await desktopApi.updateConfig({
+            ...(sdkDir ? { sdk_dir: sdkDir } : {}),
+            ...(dataDir ? { data_dir: dataDir } : {}),
+          });
+        }
+        await desktopApi.bootstrapSdk();
+      },
+    );
+  };
+
+  const handleInstallSdkClick = async () => {
+    if (busy !== null) return;
+    try {
+      const locations = await desktopApi.listStorageLocations();
+      if (locations.length <= 1) {
+        await startSdkInstall();
+        return;
+      }
+      const best = [...locations].sort((a, b) => b.free_bytes - a.free_bytes)[0];
+      setDrivePicker({
+        locations,
+        selectedId: best.id,
+        customSdkDir: config?.paths.sdk_dir ?? best.sdk_dir,
+        customDataDir: config?.paths.data_dir ?? best.data_dir,
+      });
+    } catch {
+      await startSdkInstall();
+    }
+  };
+
   return (
     <div className="app-layout">
       <div className="noise-layer" aria-hidden="true" />
@@ -419,13 +462,7 @@ export function App() {
                   type="button"
                   className="btn-accent"
                   disabled={busy !== null}
-                  onClick={() =>
-                    void runAction(
-                      "bootstrap-sdk",
-                      "Installed Android SDK (ADB & Emulator)",
-                      () => desktopApi.bootstrapSdk(),
-                    )
-                  }
+                  onClick={() => void handleInstallSdkClick()}
                 >
                   {busy === "bootstrap-sdk"
                     ? downloadProgress?.stage === "extracting"
@@ -643,13 +680,7 @@ export function App() {
                   desktopApi.updateConfig(params),
                 )
               }
-              onBootstrapSdk={() =>
-                void runAction(
-                  "bootstrap-sdk",
-                  "Installed Android SDK (ADB & Emulator)",
-                  () => desktopApi.bootstrapSdk(),
-                )
-              }
+              onBootstrapSdk={() => void handleInstallSdkClick()}
               onRefresh={() => void refreshAux()}
               onCleanTmp={() =>
                 void runAction("clean", "Cleaned temporary emulator caches", () =>
@@ -665,6 +696,132 @@ export function App() {
           )}
         </main>
       </div>
+
+      {drivePicker && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="drive-picker-title"
+          onClick={() => setDrivePicker(null)}
+        >
+          <div className="drive-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="drive-modal-head">
+              <h2 id="drive-picker-title">Choose Install Drive</h2>
+              <p>
+                Android SDK (~350 MB), future OS images, and AVDs will be saved here.
+              </p>
+            </div>
+
+            <div className="drive-option-list">
+              {drivePicker.locations.map((loc) => {
+                const maxFree = Math.max(...drivePicker.locations.map((l) => l.free_bytes));
+                const isBest = loc.free_bytes === maxFree && drivePicker.locations.length > 1;
+                const isTight = loc.free_bytes < 6 * 1024 * 1024 * 1024;
+                const selected = drivePicker.selectedId === loc.id;
+                return (
+                  <button
+                    key={loc.id}
+                    type="button"
+                    className={`drive-option ${selected ? "selected" : ""}`}
+                    onClick={() => setDrivePicker({ ...drivePicker, selectedId: loc.id })}
+                  >
+                    <div className="drive-option-top">
+                      <span className="drive-option-title">
+                        <strong>{loc.label}</strong>
+                        {isBest && <span className="drive-badge best">MOST FREE</span>}
+                        {isTight && <span className="drive-badge warn">LOW SPACE</span>}
+                      </span>
+                      <span className="drive-option-free mono">
+                        {formatStorageBytes(loc.free_bytes)} free
+                      </span>
+                    </div>
+                    <div className="drive-option-path mono">{loc.sdk_dir}</div>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                className={`drive-option ${drivePicker.selectedId === "custom" ? "selected" : ""}`}
+                onClick={() => setDrivePicker({ ...drivePicker, selectedId: "custom" })}
+              >
+                <div className="drive-option-top">
+                  <span className="drive-option-title">
+                    <strong>Custom Folder</strong>
+                  </span>
+                  <span className="drive-option-free mono">Manual path</span>
+                </div>
+                <div className="drive-option-path mono">Specify exact SDK &amp; AVD folders</div>
+              </button>
+            </div>
+
+            {drivePicker.selectedId === "custom" && (
+              <div className="drive-custom-inputs">
+                <label>
+                  <span>SDK Folder</span>
+                  <input
+                    type="text"
+                    value={drivePicker.customSdkDir}
+                    onChange={(e) =>
+                      setDrivePicker({ ...drivePicker, customSdkDir: e.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  <span>Data / AVD Folder</span>
+                  <input
+                    type="text"
+                    value={drivePicker.customDataDir}
+                    onChange={(e) =>
+                      setDrivePicker({ ...drivePicker, customDataDir: e.target.value })
+                    }
+                  />
+                </label>
+              </div>
+            )}
+
+            <div className="drive-modal-actions">
+              <button
+                type="button"
+                className="btn-copy"
+                onClick={() => setDrivePicker(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-accent"
+                disabled={
+                  busy !== null ||
+                  (drivePicker.selectedId === "custom" && !drivePicker.customSdkDir.trim())
+                }
+                onClick={() => {
+                  const chosen =
+                    drivePicker.selectedId === "custom"
+                      ? {
+                          sdk: drivePicker.customSdkDir.trim(),
+                          data: drivePicker.customDataDir.trim(),
+                        }
+                      : (() => {
+                          const loc = drivePicker.locations.find(
+                            (l) => l.id === drivePicker.selectedId,
+                          );
+                          return {
+                            sdk: loc?.sdk_dir,
+                            data: loc?.data_dir,
+                          };
+                        })();
+                  setDrivePicker(null);
+                  void startSdkInstall(chosen.sdk, chosen.data);
+                }}
+              >
+                Install Here (~350 MB)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

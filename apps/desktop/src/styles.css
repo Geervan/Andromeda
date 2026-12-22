@@ -1401,3 +1401,143 @@ body,
     flex: 0 0 calc((100% - 20px) / 2);
   }
 }
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(9, 10, 13, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.drive-modal {
+  width: min(490px, 100%);
+  border-radius: 16px;
+  background: var(--bg-card);
+  border: 1.5px solid var(--border-ink);
+  box-shadow: 7px 7px 0 var(--shadow-hard);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.drive-modal-head h2 {
+  margin: 0;
+  font-size: 1.12rem;
+}
+
+.drive-modal-head p {
+  margin: 5px 0 0;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.drive-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drive-option {
+  width: 100%;
+  text-align: left;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--bg-inset);
+  border: 1.5px solid #2a2d37;
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--font-sans);
+}
+
+.drive-option:hover {
+  border-color: #464b5c;
+}
+
+.drive-option.selected {
+  border-color: #b8f056;
+  background: rgba(184, 240, 86, 0.08);
+}
+
+.drive-option-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.drive-option-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
+}
+
+.drive-option-free {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.drive-option-path {
+  font-size: 0.76rem;
+  color: var(--text-dim);
+  word-break: break-all;
+}
+
+.drive-badge {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+
+.drive-badge.best {
+  background: rgba(184, 240, 86, 0.18);
+  color: #b8f056;
+}
+
+.drive-badge.warn {
+  background: rgba(247, 201, 72, 0.18);
+  color: #f7c948;
+}
+
+.drive-custom-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.drive-custom-inputs label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.drive-custom-inputs input {
+  background: var(--bg-inset);
+  border: 1.5px solid var(--border-ink);
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+.drive-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}

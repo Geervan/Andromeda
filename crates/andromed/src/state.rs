@@ -10,7 +10,9 @@ use andromeda_core::audit::{CapabilityTier, SecurityPolicy};
 use andromeda_core::config::{find_profile, AndromedaConfig, DEVICE_PROFILES};
 use andromeda_core::error::{AndromedaError, Result};
 use andromeda_core::ipc::{DaemonEvent, IPC_PROTOCOL_VERSION, RpcRequest, RpcResponse};
-use andromeda_core::resources::{collect_runtime_metrics, host_memory, sample_emulator_processes};
+use andromeda_core::resources::{
+    collect_runtime_metrics, host_memory, list_storage_locations, sample_emulator_processes,
+};
 use andromeda_core::runtime::avd::AvdRuntime;
 use andromeda_core::runtime::{DeviceSpec, RunningDevice, RuntimeAdapter, StartOptions};
 use andromeda_core::storage::{clean_tmp, inspect_storage, prune_snapshots};
@@ -288,6 +290,7 @@ impl DaemonState {
                 "endpoint": self.endpoint,
             })),
             "get_doctor" => Ok(json!(rt.doctor()?)),
+            "list_storage_locations" => Ok(json!(list_storage_locations())),
             "get_config" => Ok(json!(cfg)),
             "update_config" => self.update_config(&params),
             "bootstrap_sdk" => self.bootstrap_sdk(),
@@ -655,7 +658,13 @@ impl DaemonState {
             }
         }
         if let Some(v) = params.get("sdk_dir").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
-            next.paths.sdk_dir = PathBuf::from(v.trim());
+            let new_sdk = PathBuf::from(v.trim());
+            let adb_exe = if cfg!(windows) { "adb.exe" } else { "adb" };
+            let old_default_adb = next.paths.sdk_dir.join("platform-tools").join(adb_exe);
+            if next.paths.adb_path == old_default_adb || !next.paths.adb_path.exists() {
+                next.paths.adb_path = new_sdk.join("platform-tools").join(adb_exe);
+            }
+            next.paths.sdk_dir = new_sdk;
         }
         if let Some(v) = params.get("adb_path").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
             next.paths.adb_path = PathBuf::from(v.trim());
@@ -1201,6 +1210,7 @@ fn method_tier(method: &str) -> CapabilityTier {
     match method {
         "ping"
         | "get_doctor"
+        | "list_storage_locations"
         | "get_config"
         | "list_profiles"
         | "list_devices"

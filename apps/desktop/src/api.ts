@@ -22,6 +22,17 @@ export interface WorkspacePathsInfo {
   is_bundled_mcp?: boolean;
 }
 
+export interface StorageLocationView {
+  id: string;
+  label: string;
+  root_path: string;
+  sdk_dir: string;
+  data_dir: string;
+  free_bytes: number;
+  total_bytes: number;
+  is_system_drive: boolean;
+}
+
 export interface DownloadProgressInfo {
   label: string;
   stage: string;
@@ -128,6 +139,7 @@ export async function subscribeDaemonEvents(
 export const desktopApi = {
   ping: () => rpc<PingResult>("ping"),
   getDoctor: () => rpc<DoctorReport>("get_doctor"),
+  listStorageLocations: () => rpc<StorageLocationView[]>("list_storage_locations"),
   getConfig: () => rpc<AndromedaConfigView>("get_config"),
   updateConfig: (params: {
     data_dir?: string;
