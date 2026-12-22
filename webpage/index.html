@@ -1,0 +1,1984 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Andromeda: Your Android, a little lighter.</title>
+  <meta name="description"
+    content="Download Andromeda v0.1.0 for Windows, macOS, and Linux. Lightweight Android emulators with zero-Java setup, Freeze/Wake snapshots, and 38 token-optimized MCP tools." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap"
+    rel="stylesheet" />
+  <style>
+    :root {
+      --paper: #121210;
+      --stone: #1C1C19;
+      --rule: #2E2E29;
+      --ink: #F0EFE9;
+      --text: #C9C7BE;
+      --muted: #949389;
+      --forest: #A9BC8B;
+
+      --font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+      --max-w: 1480px;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 72px;
+      overflow-x: hidden;
+    }
+
+    body {
+      margin: 0;
+      width: 100%;
+      max-width: 100%;
+      background: var(--paper);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: clamp(14.5px, 0.3vw + 13.5px, 15.5px);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    a {
+      color: var(--ink);
+      text-decoration: underline;
+      text-decoration-color: var(--rule);
+      text-underline-offset: 3px;
+    }
+
+    a:hover {
+      text-decoration-color: var(--ink);
+    }
+
+    strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    code,
+    pre {
+      font-family: var(--font-mono);
+    }
+
+    code {
+      font-size: 0.86em;
+      background: var(--stone);
+      color: var(--ink);
+      padding: 1px 5px;
+      border-radius: 2px;
+    }
+
+    .wrap {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 clamp(18px, 4.5vw, 64px);
+    }
+
+    /* Masthead */
+    .masthead {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--paper);
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .masthead-inner {
+      height: 58px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 8px;
+      text-decoration: none;
+      color: var(--ink);
+      font-family: var(--font-serif);
+      font-size: 21px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-ver {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .nav a {
+      text-decoration: none;
+      font-size: 13.5px;
+      color: var(--muted);
+      transition: color 0.12s;
+    }
+
+    .nav a:hover,
+    .nav a.active {
+      color: var(--ink);
+    }
+
+    .btn-sm {
+      display: inline-flex;
+      align-items: center;
+      padding: 7px 14px;
+      background: var(--ink);
+      color: var(--paper);
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 500;
+      border-radius: 2px;
+      white-space: nowrap;
+      transition: background 0.12s;
+    }
+
+    .btn-sm:hover {
+      background: var(--forest);
+    }
+
+    /* Hero: CLI pixel-art banner + bold mono wordmark (fills first viewport) */
+    .hero {
+      min-height: calc(100vh - 58px);
+      min-height: calc(100svh - 58px);
+      padding: clamp(44px, 7vh, 92px) 0 clamp(40px, 7vh, 80px);
+      border-bottom: 1px solid var(--ink);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: flex-start;
+    }
+
+    .hero-pixel {
+      display: block;
+      width: min(100%, 760px);
+      height: auto;
+      margin: 0 0 clamp(22px, 3vh, 32px);
+    }
+
+    h1.hero-wordmark {
+      font-family: var(--font-mono);
+      font-size: clamp(22px, 2.6vw, 32px);
+      font-weight: 500;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--ink);
+      margin: 0 0 10px;
+      line-height: 1.2;
+    }
+
+    .hero-meta {
+      font-family: var(--font-mono);
+      font-size: clamp(11.5px, 0.95vw, 13px);
+      color: var(--muted);
+      margin: 0 0 clamp(24px, 3.5vh, 34px);
+    }
+
+    .hero-meta span {
+      color: var(--forest);
+    }
+
+    .hero-copy {
+      font-size: clamp(15px, 1.2vw, 16.5px);
+      line-height: 1.6;
+      color: var(--text);
+      max-width: 58ch;
+      margin: 0 0 clamp(24px, 3.5vh, 32px);
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 22px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      padding: 11px 20px;
+      background: var(--ink);
+      color: var(--paper);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 500;
+      border-radius: 2px;
+      transition: background 0.12s;
+    }
+
+    .btn-primary:hover {
+      background: var(--forest);
+    }
+
+    .hero-link {
+      font-size: 13.5px;
+      color: var(--ink);
+      font-weight: 500;
+    }
+
+    /* Hero (clean single stack, no side widget) */
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 20px;
+    }
+
+    /* Editorial two-column grid sections */
+    .row-sec {
+      padding: clamp(38px, 5vw, 68px) 0;
+      border-bottom: 1px solid var(--rule);
+      display: grid;
+      grid-template-columns: minmax(175px, 250px) minmax(0, 1fr);
+      gap: clamp(24px, 5vw, 72px);
+      align-items: start;
+    }
+
+    .row-sec:last-of-type {
+      border-bottom: none;
+    }
+
+    .sec-label {
+      position: sticky;
+      top: 84px;
+    }
+
+    .sec-label h2 {
+      font-family: var(--font-serif);
+      font-size: clamp(24px, 2.2vw, 30px);
+      font-weight: 400;
+      letter-spacing: -0.015em;
+      line-height: 1.15;
+      color: var(--ink);
+      margin: 0 0 6px;
+    }
+
+    .sec-body>p,
+    .step-desc,
+    .takeaway,
+    .two-note p {
+      max-width: 78ch;
+    }
+
+    .sec-label p {
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .sec-body>p:first-child {
+      margin-top: 0;
+    }
+
+    .sec-body h3 {
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--ink);
+      margin: 24px 0 6px;
+    }
+
+    .caption {
+      font-size: 13px;
+      color: var(--muted);
+      margin: 8px 0 0;
+      line-height: 1.55;
+    }
+
+    /* Editorial highlight callout (inverted print band) */
+    .note-highlight {
+      margin: 22px 0 0;
+      padding: 13px 16px;
+      background: var(--forest);
+      color: var(--paper);
+      font-size: 13.8px;
+      line-height: 1.5;
+      border-radius: 2px;
+    }
+
+    .note-highlight strong {
+      color: var(--paper);
+      font-weight: 600;
+    }
+
+    .note-highlight code {
+      background: var(--paper);
+      color: var(--ink);
+    }
+
+    .note-kicker {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      border: 1px solid var(--paper);
+      color: var(--paper);
+      padding: 1px 6px;
+      margin-right: 10px;
+      vertical-align: 1px;
+    }
+
+    /* Marker highlight on step 04 heading */
+    .step-mark {
+      background: var(--forest);
+      color: var(--paper);
+      padding: 2px 7px;
+      border-radius: 2px;
+    }
+
+    .step-stamp {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      border: 1px solid var(--forest);
+      color: var(--forest);
+      padding: 1px 6px;
+      margin-left: 8px;
+      vertical-align: 1px;
+    }
+
+    .step-highlight .step-desc {
+      color: var(--ink);
+    }
+
+    /* Underline tabs */
+    .tablist {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+      border-bottom: 1px solid var(--rule);
+      margin: 18px 0 14px;
+    }
+
+    .tab {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      padding: 0 0 8px;
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .tab:hover {
+      color: var(--ink);
+    }
+
+    .tab.active {
+      color: var(--ink);
+      border-bottom-color: var(--ink);
+    }
+
+    .tab-panel {
+      display: none;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    /* Code blocks */
+    .code {
+      background: var(--stone);
+      border: 1px solid var(--rule);
+      border-radius: 2px;
+      margin: 10px 0;
+    }
+
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      border-bottom: 1px solid var(--rule);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .copy {
+      background: transparent;
+      border: 1px solid var(--rule);
+      border-radius: 2px;
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      cursor: pointer;
+    }
+
+    .copy:hover,
+    .copy.copied {
+      background: var(--ink);
+      color: var(--paper);
+      border-color: var(--ink);
+    }
+
+    pre {
+      margin: 0;
+      padding: 13px 14px;
+      overflow-x: auto;
+      font-size: 12.6px;
+      line-height: 1.62;
+      color: var(--ink);
+    }
+
+    pre code {
+      background: transparent;
+      padding: 0;
+      font-size: inherit;
+    }
+
+    .archives {
+      margin: 18px 0 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 18px;
+      font-family: var(--font-mono);
+      font-size: 11.8px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .archives span {
+      white-space: nowrap;
+    }
+
+    /* Clean ledger tables */
+    .tbl-wrap {
+      overflow-x: auto;
+      margin: 6px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      text-align: left;
+    }
+
+    th {
+      font-family: var(--font-mono);
+      font-size: 10.8px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 8px 14px 8px 0;
+      border-bottom: 1px solid var(--ink);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 10px 14px 10px 0;
+      border-bottom: 1px solid var(--rule);
+      color: var(--text);
+      vertical-align: top;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    /* Ordered steps */
+    .steps {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      counter-reset: step;
+    }
+
+    .steps li {
+      counter-increment: step;
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1fr);
+      gap: 12px;
+      padding: 16px 0;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .steps li:first-child {
+      padding-top: 0;
+    }
+
+    .steps li:last-child {
+      border-bottom: none;
+    }
+
+    .steps li::before {
+      content: "0" counter(step);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--muted);
+      padding-top: 3px;
+    }
+
+    .step-title {
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 3px;
+    }
+
+    .step-desc {
+      margin: 0 0 8px;
+      font-size: 14px;
+    }
+
+    .two-note {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 28px;
+      margin-top: 20px;
+      padding-top: 20px;
+      border-top: 1px solid var(--rule);
+    }
+
+    .two-note h3 {
+      margin: 0 0 5px;
+    }
+
+    .two-note p {
+      margin: 0;
+      font-size: 13.6px;
+    }
+
+    /* Chart */
+    .chart {
+      border: 1px solid var(--rule);
+      background: var(--stone);
+      padding: 20px 22px;
+      border-radius: 2px;
+    }
+
+    .chart-title {
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--ink);
+      margin: 0 0 2px;
+    }
+
+    .chart-note {
+      font-family: var(--font-mono);
+      font-size: 11.2px;
+      color: var(--muted);
+      margin: 0 0 18px;
+    }
+
+    .bar-row {
+      margin-bottom: 12px;
+    }
+
+    .bar-row:last-child {
+      margin-bottom: 0;
+    }
+
+    .bar-meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      margin-bottom: 5px;
+    }
+
+    .bar-meta span:last-child {
+      font-family: var(--font-mono);
+      color: var(--ink);
+      white-space: nowrap;
+    }
+
+    .bar-track {
+      height: 8px;
+      background: var(--rule);
+    }
+
+    .bar-fill {
+      height: 100%;
+      transition: width 0.3s ease;
+    }
+
+    .takeaway {
+      margin: 16px 0 0;
+      font-size: 14px;
+    }
+
+    /* Disclosures */
+    details {
+      margin-top: 18px;
+      border-top: 1px solid var(--rule);
+      border-bottom: 1px solid var(--rule);
+    }
+
+    summary {
+      padding: 12px 0;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--ink);
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    summary::-webkit-details-marker {
+      display: none;
+    }
+
+    summary::after {
+      content: '+';
+      font-family: var(--font-mono);
+      color: var(--muted);
+    }
+
+    details[open] summary::after {
+      content: '−';
+    }
+
+    .details-body {
+      padding: 4px 0 18px;
+    }
+
+    /* MCP filter */
+    .mcp-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+      margin: 8px 0 12px;
+    }
+
+    .mcp-search {
+      flex: 1;
+      min-width: 190px;
+      height: 34px;
+      padding: 0 10px;
+      border: 1px solid var(--rule);
+      border-radius: 2px;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 12.3px;
+      outline: none;
+    }
+
+    .mcp-search:focus {
+      border-color: var(--ink);
+    }
+
+    .mcp-tiers {
+      display: flex;
+      gap: 14px;
+    }
+
+    .mcp-tier {
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid transparent;
+      padding: 4px 0;
+      font-family: var(--font-mono);
+      font-size: 11.8px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .mcp-tier:hover,
+    .mcp-tier.active {
+      color: var(--ink);
+      border-bottom-color: var(--ink);
+    }
+
+    .mcp-item {
+      display: grid;
+      grid-template-columns: 205px 1fr auto;
+      gap: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--rule);
+      font-size: 13px;
+      align-items: baseline;
+    }
+
+    .mcp-item:last-child {
+      border-bottom: none;
+    }
+
+    .mcp-item-name {
+      font-family: var(--font-mono);
+      font-size: 12.2px;
+      color: var(--ink);
+    }
+
+    .mcp-item-desc {
+      color: var(--text);
+    }
+
+    .mcp-item-tier {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--ink);
+      padding: 26px 0 44px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .sec-body,
+    .sec-label,
+    .steps li>div,
+    .code,
+    .tbl-wrap,
+    .tab-panel {
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .tablist {
+      scrollbar-width: none;
+    }
+
+    .tablist::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Hide mobile break on desktop */
+    .mob-br {
+      display: none;
+    }
+
+    /* Responsive */
+    @media (min-width: 1600px) {
+      :root {
+        --max-w: 1640px;
+      }
+    }
+
+    @media (max-width: 960px) {
+      .nav {
+        gap: 16px;
+      }
+
+      .row-sec {
+        grid-template-columns: 165px minmax(0, 1fr);
+        gap: 32px;
+      }
+
+      .hero {
+        gap: 36px;
+      }
+    }
+
+    @media (max-width: 820px) {
+      .nav {
+        display: none;
+      }
+
+      .masthead {
+        width: 100%;
+      }
+
+      .hero {
+        min-height: calc(100svh - 56px);
+        padding: 40px 0 40px;
+      }
+
+      .row-sec {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 18px;
+        padding: 36px 0;
+      }
+
+      .sec-label {
+        position: static;
+      }
+
+      .two-note {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 18px;
+      }
+
+      .mcp-item {
+        grid-template-columns: minmax(0, 1fr) auto;
+      }
+
+      .mcp-item-desc {
+        grid-column: 1 / -1;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .mob-br {
+        display: inline;
+      }
+
+      .mob-dot {
+        display: none;
+      }
+
+      .masthead-inner {
+        height: 54px;
+        gap: 12px;
+      }
+
+      .brand {
+        font-size: 18.5px;
+      }
+
+      .brand-ver {
+        display: none;
+      }
+
+      .btn-sm {
+        padding: 6px 11px;
+        font-size: 12px;
+      }
+
+      .hero {
+        min-height: calc(100svh - 54px);
+        padding: 28px 0 36px;
+      }
+
+      .hero-pixel {
+        margin-bottom: 18px;
+      }
+
+      h1.hero-wordmark {
+        font-size: 21px;
+        margin-bottom: 6px;
+      }
+
+      .hero-meta {
+        margin-bottom: 18px;
+        line-height: 1.55;
+      }
+
+      .hero-copy {
+        font-size: 15px;
+        margin-bottom: 24px;
+      }
+
+      .hero-actions {
+        width: 100%;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 14px;
+      }
+
+      .btn-primary {
+        width: 100%;
+        justify-content: center;
+        padding: 12px 18px;
+      }
+
+      .hero-link {
+        align-self: center;
+      }
+
+      .tablist {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        gap: 16px;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      .tab {
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .code {
+        width: 100%;
+      }
+
+      pre {
+        font-size: 11.6px;
+        padding: 11px 12px;
+      }
+
+      .archives {
+        gap: 4px 12px;
+        font-size: 11.2px;
+      }
+
+      .chart {
+        padding: 16px;
+      }
+
+      .note-highlight {
+        padding: 12px 14px;
+        font-size: 13.5px;
+      }
+
+      .mcp-row,
+      .mcp-item {
+        gap: 6px 10px;
+      }
+
+      .mcp-item-name {
+        word-break: break-word;
+      }
+
+      footer {
+        padding: 22px 0 36px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a href="#top" class="brand">Andromeda <span class="brand-ver">v0.1.0</span></a>
+      <nav class="nav" aria-label="Primary">
+        <a href="#install">Install</a>
+        <a href="#profiles">Profiles</a>
+        <a href="#quickstart">Quickstart</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="#mcp">MCP</a>
+        <a href="#cli">CLI</a>
+      </nav>
+      <a href="https://github.com/Geervan/Andromeda/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer"
+        class="btn-sm">Download v0.1.0</a>
+    </div>
+  </header>
+
+  <main class="wrap" id="top">
+    <!-- Hero -->
+    <div class="hero">
+      <svg class="hero-pixel" viewBox="0 0 619 59" role="img" aria-label="ANDROMEDA" xmlns="http://www.w3.org/2000/svg">
+        <rect x="110" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="120" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="200" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="220" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="230" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="240" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="280" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="290" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="300" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="350" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="360" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="440" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="460" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="470" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="480" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="490" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="510" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="520" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="530" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="580" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="590" y="10" width="9" height="9" fill="#2E2E29" />
+        <rect x="140" y="20" width="9" height="9" fill="#2E2E29" />
+        <rect x="160" y="20" width="9" height="9" fill="#2E2E29" />
+        <rect x="200" y="20" width="9" height="9" fill="#2E2E29" />
+        <rect x="220" y="20" width="9" height="9" fill="#2E2E29" />
+        <rect x="260" y="20" width="9" height="9" fill="#2E2E29" />
+        <rect x="320" y="20" width="9" height="9" fill="#2E2E29" />
+        <rect x="340" y="20" width="9" height="9" fill="#2E2E29" />
+        <rect x="380" y="20" width="9" height="9" fill="#2E2E29" />
+        <rect x="400" y="20" width="9" height="9" fill="#2E2E29" />
+        <rect x="440" y="20" width="9" height="9" fill="#2E2E29" />
+        <rect x="510" y="20" width="9" height="9" fill="#2E2E29" />
+        <rect x="550" y="20" width="9" height="9" fill="#2E2E29" />
+        <rect x="610" y="20" width="9" height="9" fill="#2E2E29" />
+        <rect x="40" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="50" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="100" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="110" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="120" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="140" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="160" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="200" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="220" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="260" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="280" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="290" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="310" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="340" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="380" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="400" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="420" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="440" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="460" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="470" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="480" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="510" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="550" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="570" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="580" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="590" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="610" y="30" width="9" height="9" fill="#2E2E29" />
+        <rect x="20" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="30" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="40" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="100" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="140" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="160" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="200" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="260" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="280" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="380" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="400" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="440" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="550" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="570" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="610" y="40" width="9" height="9" fill="#2E2E29" />
+        <rect x="10" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="20" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="100" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="140" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="160" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="200" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="220" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="230" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="240" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="250" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="280" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="320" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="350" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="360" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="370" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="400" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="440" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="460" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="470" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="480" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="490" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="510" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="520" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="530" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="540" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="570" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="610" y="50" width="9" height="9" fill="#2E2E29" />
+        <rect x="0" y="0" width="9" height="9" fill="#A9BC8B" />
+        <rect x="10" y="0" width="9" height="9" fill="#A9BC8B" />
+        <rect x="100" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="110" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="120" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="150" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="190" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="210" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="220" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="230" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="240" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="270" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="280" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="290" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="300" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="340" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="350" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="360" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="390" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="430" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="450" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="460" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="470" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="480" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="500" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="510" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="520" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="530" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="570" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="580" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="590" y="0" width="9" height="9" fill="#F0EFE9" />
+        <rect x="10" y="10" width="9" height="9" fill="#A9BC8B" />
+        <rect x="20" y="10" width="9" height="9" fill="#A9BC8B" />
+        <rect x="30" y="10" width="9" height="9" fill="#A9BC8B" />
+        <rect x="90" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="130" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="150" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="160" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="190" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="210" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="250" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="270" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="310" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="330" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="370" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="390" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="400" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="420" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="430" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="450" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="500" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="540" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="560" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="600" y="10" width="9" height="9" fill="#F0EFE9" />
+        <rect x="20" y="20" width="9" height="9" fill="#A9BC8B" />
+        <rect x="30" y="20" width="9" height="9" fill="#A9BC8B" />
+        <rect x="40" y="20" width="9" height="9" fill="#A9BC8B" />
+        <rect x="90" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="100" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="110" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="120" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="130" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="150" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="170" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="190" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="210" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="250" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="270" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="280" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="290" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="300" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="330" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="370" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="390" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="410" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="430" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="450" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="460" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="470" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="500" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="540" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="560" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="570" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="580" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="590" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="600" y="20" width="9" height="9" fill="#F0EFE9" />
+        <rect x="10" y="30" width="9" height="9" fill="#A9BC8B" />
+        <rect x="20" y="30" width="9" height="9" fill="#A9BC8B" />
+        <rect x="30" y="30" width="9" height="9" fill="#A9BC8B" />
+        <rect x="90" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="130" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="150" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="180" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="190" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="210" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="250" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="270" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="300" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="330" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="370" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="390" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="430" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="450" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="500" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="540" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="560" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="600" y="30" width="9" height="9" fill="#F0EFE9" />
+        <rect x="0" y="40" width="9" height="9" fill="#A9BC8B" />
+        <rect x="10" y="40" width="9" height="9" fill="#A9BC8B" />
+        <rect x="90" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="130" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="150" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="190" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="210" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="220" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="230" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="240" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="270" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="310" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="340" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="350" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="360" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="390" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="430" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="450" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="460" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="470" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="480" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="500" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="510" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="520" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="530" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="560" y="40" width="9" height="9" fill="#F0EFE9" />
+        <rect x="600" y="40" width="9" height="9" fill="#F0EFE9" />
+      </svg>
+      <h1 class="hero-wordmark">ANDROMEDA</h1>
+      <p class="hero-meta"><span>v0.1.0</span> &middot; Zero-Java AVD &amp; MCP Runtime<span class="mob-dot"> &middot;
+        </span><br class="mob-br" />Windows, macOS &amp; Linux</p>
+      <p class="hero-copy">
+        Run Android 15 and 16 without Java or Android Studio. Freeze an emulator to 0 MB while you code, wake it in
+        about four seconds, or control it from your coding agent over MCP.
+      </p>
+      <div class="hero-actions">
+        <a href="https://github.com/Geervan/Andromeda/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer"
+          class="btn-primary">Download v0.1.0</a>
+        <a href="#install" class="hero-link">Install via terminal &darr;</a>
+      </div>
+    </div>
+
+    <!-- Install -->
+    <section class="row-sec" id="install">
+      <div class="sec-label">
+        <h2>Install</h2>
+        <p>Prebuilt binaries for every major desktop OS. No Rust, Node, or Java needed.</p>
+      </div>
+      <div class="sec-body">
+        <p>Grab the archive directly from the <a href="https://github.com/Geervan/Andromeda/releases/tag/v0.1.0"
+            target="_blank" rel="noopener noreferrer">v0.1.0 release page</a>, or run the one-line installer for your
+          system.</p>
+
+        <div class="tabs" data-tabgroup="install">
+          <div class="tablist" role="tablist">
+            <button class="tab active" type="button" data-tab="i-win">Windows</button>
+            <button class="tab" type="button" data-tab="i-unix">macOS / Linux</button>
+            <button class="tab" type="button" data-tab="i-src">From source</button>
+            <button class="tab" type="button" data-tab="i-upd">Update</button>
+          </div>
+
+          <div class="tab-panel active" data-panel="i-win">
+            <div class="code">
+              <div class="code-head"><span>PowerShell</span><button class="copy" type="button">Copy</button></div>
+              <pre><code>$script = irm https://raw.githubusercontent.com/Geervan/Andromeda/v0.1.0/install.ps1
+&amp; ([scriptblock]::Create($script)) -Version v0.1.0</code></pre>
+            </div>
+            <p class="caption">Installs to <code>%LOCALAPPDATA%\Andromeda\bin</code> and adds it to your User
+              <code>PATH</code>. Add <code>-InstallDir "D:\Andromeda"</code> to pick another drive.</p>
+          </div>
+
+          <div class="tab-panel" data-panel="i-unix">
+            <div class="code">
+              <div class="code-head"><span>macOS / Linux</span><button class="copy" type="button">Copy</button></div>
+              <pre><code>curl -fsSL https://raw.githubusercontent.com/Geervan/Andromeda/v0.1.0/install.sh | ANDROMEDA_VERSION=v0.1.0 sh</code></pre>
+            </div>
+            <p class="caption">Installs to <code>~/.local/share/andromeda/bin</code> and symlinks binaries into
+              <code>~/.local/bin</code>.</p>
+          </div>
+
+          <div class="tab-panel" data-panel="i-src">
+            <div class="code">
+              <div class="code-head"><span>Rust stable, Node 22+, pnpm 10+</span><button class="copy"
+                  type="button">Copy</button></div>
+              <pre><code>git clone --branch v0.1.0 https://github.com/Geervan/Andromeda.git
+cd Andromeda
+pnpm install --frozen-lockfile
+pnpm -r build
+pnpm run bundle:mcp
+cargo build --release -p andromed -p andromeda-core
+pnpm --filter @andromeda/desktop exec tauri build --no-bundle</code></pre>
+            </div>
+            <p class="caption">Linux build deps:
+              <code>sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev</code>
+            </p>
+          </div>
+
+          <div class="tab-panel" data-panel="i-upd">
+            <div class="code">
+              <div class="code-head"><span>Self-updater</span><button class="copy" type="button">Copy</button></div>
+              <pre><code>andromeda check-update
+andromeda update</code></pre>
+            </div>
+            <p class="caption">Downloads the latest release archive for your OS and replaces binaries in place. Pass
+              <code>--force</code> to reinstall.</p>
+          </div>
+        </div>
+
+        <div class="archives">
+          <span>Andromeda-win-x64.zip</span>
+          <span>Andromeda-macos-arm64.tar.gz</span>
+          <span>Andromeda-macos-x64.tar.gz</span>
+          <span>Andromeda-linux-x64.tar.gz</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Profiles -->
+    <section class="row-sec" id="profiles">
+      <div class="sec-label">
+        <h2>Profiles</h2>
+        <p>Three tuned presets, plus support for existing Studio AVDs.</p>
+      </div>
+      <div class="sec-body">
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Profile</th>
+                <th>System</th>
+                <th>RAM</th>
+                <th>Best for</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>lean-a16</strong> (default)</td>
+                <td>API 36, AOSP</td>
+                <td>1.5 GB</td>
+                <td>Kotlin, Compose, Flutter, RN. Zero Google bloat.</td>
+              </tr>
+              <tr>
+                <td><strong>lean-a15</strong></td>
+                <td>API 35, AOSP</td>
+                <td>1.5 GB</td>
+                <td>Broad compatibility with minimal overhead.</td>
+              </tr>
+              <tr>
+                <td><strong>pixel-a15</strong></td>
+                <td>API 35, Play Store</td>
+                <td>2.0 GB</td>
+                <td>Sign-In, Maps, Firebase &amp; Push in half the disk.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="note-highlight">
+          <span class="note-kicker">Existing AVDs</span>
+          <strong>Already use Android Studio?</strong> Andromeda auto-discovers AVDs in <code>~/.android/avd</code> and
+          keeps all apps and data intact.
+        </div>
+      </div>
+    </section>
+
+    <!-- Quickstart -->
+    <section class="row-sec" id="quickstart">
+      <div class="sec-label">
+        <h2>Quickstart</h2>
+        <p>Zero-Java SDK downloads straight from Google. Desktop also includes a drive picker.</p>
+      </div>
+      <div class="sec-body">
+        <ol class="steps">
+          <li>
+            <div>
+              <div class="step-title">Check your system and install base SDK</div>
+              <p class="step-desc">Checks virtualization (WHPX / HVF / KVM) and downloads ADB + Emulator (~350 MB) if
+                missing.</p>
+              <div class="code">
+                <div class="code-head"><span>Terminal</span><button class="copy" type="button">Copy</button></div>
+                <pre><code>andromeda doctor
+andromeda bootstrap-sdk</code></pre>
+              </div>
+            </div>
+          </li>
+
+          <li>
+            <div>
+              <div class="step-title">Create a tuned emulator</div>
+              <p class="step-desc">Need Play Store? Use <code>35 google_apis_playstore</code> and
+                <code>--profile pixel-a15</code>.</p>
+              <div class="code">
+                <div class="code-head"><span>Terminal</span><button class="copy" type="button">Copy</button></div>
+                <pre><code>andromeda install-image 36 default
+andromeda create dev --profile lean-a16</code></pre>
+              </div>
+            </div>
+          </li>
+
+          <li>
+            <div>
+              <div class="step-title">Start, freeze while coding, and shut down</div>
+              <p class="step-desc">Use <code>daemon up</code> whenever you want Freeze or automatic snapshot cleanup on
+                exit.</p>
+              <div class="code">
+                <div class="code-head"><span>Terminal</span><button class="copy" type="button">Copy</button></div>
+                <pre><code>andromeda daemon up dev --windowed
+andromeda daemon freeze dev
+andromeda daemon down dev</code></pre>
+              </div>
+            </div>
+          </li>
+
+          <li class="step-highlight">
+            <div>
+              <div class="step-title"><span class="step-mark">Optional: trim an existing Android Studio AVD</span><span
+                  class="step-stamp">No data lost</span></div>
+              <p class="step-desc">Disables background Google apps without deleting data. Fully reversible.</p>
+              <div class="code">
+                <div class="code-head"><span>Terminal</span><button class="copy" type="button">Copy</button></div>
+                <pre><code>andromeda optimize &lt;your-avd&gt;
+andromeda unoptimize &lt;your-avd&gt;</code></pre>
+              </div>
+            </div>
+          </li>
+        </ol>
+
+        <div class="two-note">
+          <div>
+            <h3>Optimize (while open)</h3>
+            <p>Disables background Google apps and telemetry. Freed +164 MB RAM inside Android and cut idle CPU by 78.7%
+              in our reference run. Add <code>--keep-playstore</code> to keep Play Store on.</p>
+          </div>
+          <div>
+            <h3>Freeze (while coding)</h3>
+            <p>Saves a Quickboot snapshot and stops every emulator process cleanly: 0 MB RAM and 0% CPU on your laptop,
+              waking back up in roughly 4 seconds.</p>
+          </div>
+        </div>
+
+        <details>
+          <summary>Default config and data paths by OS</summary>
+          <div class="details-body">
+            <div class="tbl-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>OS</th>
+                    <th>Config file</th>
+                    <th>Data dir</th>
+                    <th>SDK dir</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Windows</strong></td>
+                    <td><code>%APPDATA%\Andromeda\andromeda.toml</code></td>
+                    <td><code>%LOCALAPPDATA%\Andromeda\data</code></td>
+                    <td><code>%LOCALAPPDATA%\Android\Sdk</code></td>
+                  </tr>
+                  <tr>
+                    <td><strong>macOS</strong></td>
+                    <td><code>~/Library/Application Support/Andromeda/andromeda.toml</code></td>
+                    <td><code>~/Library/Application Support/Andromeda/data</code></td>
+                    <td><code>~/Library/Android/sdk</code></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Linux</strong></td>
+                    <td><code>~/.config/andromeda/andromeda.toml</code></td>
+                    <td><code>~/.local/share/andromeda</code></td>
+                    <td><code>~/Android/Sdk</code></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="caption">Override with <code>ANDROMEDA_CONFIG</code>, <code>ANDROMEDA_DATA_DIR</code>,
+              <code>ANDROID_HOME</code>, or <code>andromeda init</code>. Add custom AVD folders under
+              <code>extra_avd_dirs</code> in <code>andromeda.toml</code>.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- Benchmarks -->
+    <section class="row-sec" id="benchmarks">
+      <div class="sec-label">
+        <h2>Benchmarks</h2>
+        <p>Reference Windows run (16 threads, 15.64 GB RAM, Intel UHD).</p>
+      </div>
+      <div class="sec-body">
+        <p>Comparing a stock Android Studio AVD (<code>Pixel_6</code>) against <code>pixel_a15</code> and
+          <code>lean_a16</code>. Run <code>andromeda bench &lt;avd&gt;</code> to measure your own machine.</p>
+
+        <div class="tablist" role="tablist" aria-label="Benchmark metric">
+          <button class="tab active metric-btn" type="button" data-metric="disk">Disk (GB)</button>
+          <button class="tab metric-btn" type="button" data-metric="ram">Idle RAM (MB)</button>
+          <button class="tab metric-btn" type="button" data-metric="cpu">Idle CPU (%)</button>
+          <button class="tab metric-btn" type="button" data-metric="boot">Cold boot (s)</button>
+        </div>
+
+        <div class="chart">
+          <div class="chart-title" id="chartTitle">Total disk footprint (AVD + OS image)</div>
+          <div class="chart-note" id="chartNote">Lower is better. Andromeda AVDs stopped via daemon down.</div>
+          <div id="chartBars"></div>
+        </div>
+
+        <p class="takeaway"><strong>Bottom line:</strong> <code>lean_a16</code> saves 8.63 GB on disk (2.63 GB vs. 11.26
+          GB) and idles at 2.43% CPU. If you need Play Store, <code>pixel_a15</code> saves 8.10 GB (3.16 GB total) and
+          wakes from 0 MB Freeze in 4.11 s.</p>
+
+        <details>
+          <summary>Full raw benchmark tables</summary>
+          <div class="details-body">
+            <div class="tbl-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Emulator</th>
+                    <th>OS image</th>
+                    <th>Normal close</th>
+                    <th>daemon down</th>
+                    <th>Total disk</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Pixel_6</strong> (Stock / Opt.)</td>
+                    <td>4.27 GB</td>
+                    <td>6.99 GB</td>
+                    <td>N/A</td>
+                    <td><strong>11.26 GB</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>pixel_a15</strong> (Play ON)</td>
+                    <td>2.11 GB</td>
+                    <td>3.04 GB</td>
+                    <td>1.05 GB</td>
+                    <td>5.15 / <strong>3.16 GB</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>lean_a16</strong> (Pure AOSP)</td>
+                    <td>1.91 GB</td>
+                    <td>2.15 GB</td>
+                    <td>0.72 GB</td>
+                    <td>4.06 / <strong>2.63 GB</strong></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="tbl-wrap" style="margin-top:16px">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Metric</th>
+                    <th>Pixel_6 stock</th>
+                    <th>Pixel_6 opt.</th>
+                    <th>pixel_a15</th>
+                    <th>lean_a16</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Cold boot</td>
+                    <td>61.61 s</td>
+                    <td>69.54 / 63.18 s</td>
+                    <td>57.14 s</td>
+                    <td><strong>49.79 s</strong></td>
+                  </tr>
+                  <tr>
+                    <td>PC RAM (60s idle, WS)</td>
+                    <td>3,245 MB</td>
+                    <td>3,252 / 3,277 MB</td>
+                    <td>3,114 MB</td>
+                    <td><strong>2,656 MB</strong></td>
+                  </tr>
+                  <tr>
+                    <td>Idle CPU (25s avg)</td>
+                    <td>23.33%</td>
+                    <td>4.96% / 14.67%</td>
+                    <td>25.46%*</td>
+                    <td><strong>2.43%</strong></td>
+                  </tr>
+                  <tr>
+                    <td>Android MemAvailable</td>
+                    <td>632.4 MB</td>
+                    <td>796.2 MB</td>
+                    <td>754.8 MB</td>
+                    <td>471.8 MB (of 1.5G)</td>
+                  </tr>
+                  <tr>
+                    <td>Android processes</td>
+                    <td>411</td>
+                    <td>407 to 409</td>
+                    <td>368</td>
+                    <td><strong>364</strong></td>
+                  </tr>
+                  <tr>
+                    <td>Freeze to wake</td>
+                    <td>N/A</td>
+                    <td>N/A</td>
+                    <td>5.72 s to <strong>4.11 s</strong></td>
+                    <td>5.81 s to <strong>4.66 s</strong></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="caption">* <code>pixel_a15</code> was measured before running Optimize, with Play Store active.
+              Optimize disabled 10 extra Google apps on <code>Pixel_6</code> (Photos, Gmail, Digital Wellbeing,
+              Messages, YT Music, Maps, Docs, YouTube, System Intelligence, Private Compute).</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- MCP -->
+    <section class="row-sec" id="mcp">
+      <div class="sec-label">
+        <h2>MCP setup</h2>
+        <p>38 stdio tools with compact XML and 540 px inline screenshots. Requires Node.js.</p>
+      </div>
+      <div class="sec-body">
+        <p>Point your coding agent at <code>andromeda-mcp.cjs</code>. Restart the client after saving.</p>
+
+        <div class="tabs" data-tabgroup="mcp">
+          <div class="tablist" role="tablist">
+            <button class="tab active" type="button" data-tab="m-ag">Antigravity</button>
+            <button class="tab" type="button" data-tab="m-cl">Claude Desktop</button>
+            <button class="tab" type="button" data-tab="m-cu">Cursor</button>
+            <button class="tab" type="button" data-tab="m-en">Env vars</button>
+          </div>
+
+          <div class="tab-panel active" data-panel="m-ag">
+            <div class="code">
+              <div class="code-head"><span>~/.gemini/antigravity/mcp_config.json (Windows example)</span><button
+                  class="copy" type="button">Copy</button></div>
+              <pre><code>{
+  "mcpServers": {
+    "andromeda": {
+      "command": "node",
+      "args": ["C:\\Users\\YOUR_NAME\\AppData\\Local\\Andromeda\\bin\\andromeda-mcp.cjs"]
+    }
+  }
+}</code></pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="m-cl">
+            <div class="code">
+              <div class="code-head"><span>claude_desktop_config.json (Linux example)</span><button class="copy"
+                  type="button">Copy</button></div>
+              <pre><code>{
+  "mcpServers": {
+    "andromeda": {
+      "command": "node",
+      "args": ["/home/YOUR_NAME/.local/share/andromeda/bin/andromeda-mcp.cjs"]
+    }
+  }
+}</code></pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="m-cu">
+            <div class="code">
+              <div class="code-head"><span>.cursor/mcp.json (macOS example)</span><button class="copy"
+                  type="button">Copy</button></div>
+              <pre><code>{
+  "mcpServers": {
+    "andromeda": {
+      "command": "node",
+      "args": ["/Users/YOUR_NAME/.local/share/andromeda/bin/andromeda-mcp.cjs"]
+    }
+  }
+}</code></pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="m-en">
+            <div class="code">
+              <div class="code-head"><span>Optional env vars</span><button class="copy" type="button">Copy</button>
+              </div>
+              <pre><code>ANDROMEDA_CALLER        # Caller label in mcp-audit.jsonl (default: "mcp")
+ANDROMEDA_IPC_ENDPOINT  # Override IPC endpoint for andromed
+ANDROMEDA_DAEMON_BIN    # Explicit path to andromed binary</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <p class="caption">Every call is logged to <code>mcp-audit.jsonl</code>. All 14 observe tools set
+          <code>readOnlyHint: true</code>. Raw ADB (<code>execute_adb_command</code>) is blocked by default unless
+          enabled in <code>andromeda.toml</code>. Pass <code>raw: true</code> on <code>get_ui_hierarchy</code> or
+          <code>full_res: true</code> on <code>take_screenshot</code> when needed.</p>
+
+        <details>
+          <summary>All 38 MCP tools (14 observe, 23 interact, 1 admin)</summary>
+          <div class="details-body">
+            <div class="mcp-controls">
+              <input type="text" class="mcp-search" id="mcpSearch" placeholder="Filter tools..." autocomplete="off" />
+              <div class="mcp-tiers" id="mcpTiers">
+                <button class="mcp-tier active" type="button" data-tier="all">all</button>
+                <button class="mcp-tier" type="button" data-tier="observe">observe</button>
+                <button class="mcp-tier" type="button" data-tier="interact">interact</button>
+                <button class="mcp-tier" type="button" data-tier="admin">admin</button>
+              </div>
+            </div>
+            <div id="mcpList"></div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- CLI -->
+    <section class="row-sec" id="cli">
+      <div class="sec-label">
+        <h2>CLI reference</h2>
+        <p>Run <code>andromeda --help</code> anytime for the full guide.</p>
+      </div>
+      <div class="sec-body">
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Command</th>
+                <th>Purpose</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>andromeda doctor</code></td>
+                <td>Check SDK, ADB, hypervisor, RAM &amp; AVDs</td>
+              </tr>
+              <tr>
+                <td><code>andromeda bootstrap-sdk</code></td>
+                <td>Zero-Java install of ADB &amp; Emulator (~350 MB)</td>
+              </tr>
+              <tr>
+                <td><code>andromeda install-image &lt;api&gt; [flavor]</code></td>
+                <td>Download <code>default</code> or <code>google_apis_playstore</code> image</td>
+              </tr>
+              <tr>
+                <td><code>andromeda profiles</code> / <code>list</code></td>
+                <td>List built-in presets or discovered AVDs</td>
+              </tr>
+              <tr>
+                <td><code>andromeda create &lt;name&gt; --profile &lt;id&gt;</code></td>
+                <td>Create a tuned AVD natively</td>
+              </tr>
+              <tr>
+                <td><code>andromeda start &lt;name&gt; [--headless]</code></td>
+                <td>Launch directly (Enter / Ctrl+C stops cleanly)</td>
+              </tr>
+              <tr>
+                <td><code>andromeda optimize</code> / <code>unoptimize &lt;name&gt;</code></td>
+                <td>Toggle background Google bloat (<code>--keep-playstore</code>)</td>
+              </tr>
+              <tr>
+                <td><code>andromeda playstore &lt;on|off&gt; &lt;name&gt;</code></td>
+                <td>Enable or pause Play Store</td>
+              </tr>
+              <tr>
+                <td><code>andromeda daemon up|freeze|down|status &lt;name&gt;</code></td>
+                <td>Daemon lifecycle, 0 MB Freeze &amp; snapshot cleanup</td>
+              </tr>
+              <tr>
+                <td><code>andromeda smoke &lt;name&gt; --apk &lt;p&gt; --pkg &lt;id&gt;</code></td>
+                <td>Automated 6-step APK smoke check</td>
+              </tr>
+              <tr>
+                <td><code>andromeda bench &lt;name&gt; [--windowed]</code></td>
+                <td>Benchmark Cold Boot vs. Quickboot Resume</td>
+              </tr>
+              <tr>
+                <td><code>andromeda check-update</code> / <code>update</code></td>
+                <td>Check and install the latest GitHub release</td>
+              </tr>
+              <tr>
+                <td><code>andromeda init</code> / <code>delete &lt;name&gt;</code> / <code>--version</code></td>
+                <td>Write config, delete an AVD, or print version</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span>Andromeda v0.1.0 &middot; Your Android, a little lighter.</span>
+      <a href="https://github.com/Geervan/Andromeda/releases/tag/v0.1.0" target="_blank"
+        rel="noopener noreferrer">Download v0.1.0</a>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* Tabs */
+      document.querySelectorAll('.tabs').forEach(group => {
+        const tabs = group.querySelectorAll('.tab');
+        const panels = group.querySelectorAll('.tab-panel');
+        tabs.forEach(tab => {
+          tab.addEventListener('click', () => {
+            const target = tab.getAttribute('data-tab');
+            tabs.forEach(t => t.classList.toggle('active', t === tab));
+            panels.forEach(p => p.classList.toggle('active', p.getAttribute('data-panel') === target));
+          });
+        });
+      });
+
+      /* Copy buttons */
+      document.querySelectorAll('.copy').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const code = btn.closest('.code').querySelector('pre code');
+          try {
+            await navigator.clipboard.writeText(code ? code.textContent : '');
+            btn.textContent = 'Copied';
+            btn.classList.add('copied');
+            setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1400);
+          } catch (e) {
+            btn.textContent = 'Failed';
+            setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
+          }
+        });
+      });
+
+      /* Benchmark chart */
+      const METRICS = {
+        disk: {
+          title: 'Total disk footprint (AVD + OS image)',
+          note: 'Lower is better. Andromeda AVDs stopped via daemon down.',
+          max: 12,
+          unit: ' GB',
+          rows: [
+            { label: 'Pixel_6 (Stock / Opt.)', value: 11.26, color: '#5A5952' },
+            { label: 'pixel_a15 (Play Store ON)', value: 3.16, color: '#A9BC8B' },
+            { label: 'lean_a16 (Pure AOSP)', value: 2.63, color: '#F0EFE9' }
+          ]
+        },
+        ram: {
+          title: 'Host RAM after 60s idle (Working Set)',
+          note: 'Lower is better. Guest RAM: 2 GB (Pixel_6, pixel_a15) vs. 1.5 GB (lean_a16).',
+          max: 3600,
+          unit: ' MB',
+          rows: [
+            { label: 'Pixel_6 (Optimized)', value: 3277, color: '#5A5952' },
+            { label: 'Pixel_6 (Stock)', value: 3245, color: '#5A5952' },
+            { label: 'pixel_a15 (Play Store ON)', value: 3114, color: '#A9BC8B' },
+            { label: 'lean_a16 (Pure AOSP)', value: 2656, color: '#F0EFE9' }
+          ]
+        },
+        cpu: {
+          title: 'Idle host CPU % (25s avg, 35 to 60s post-boot)',
+          note: 'Lower is better. Normalized across 16 CPU threads.',
+          max: 28,
+          unit: '%',
+          rows: [
+            { label: 'pixel_a15 (Play Store ON, unoptimized)', value: 25.46, color: '#5A5952' },
+            { label: 'Pixel_6 (Stock)', value: 23.33, color: '#5A5952' },
+            { label: 'Pixel_6 (Optimized)', value: 4.96, color: '#A9BC8B' },
+            { label: 'lean_a16 (Pure AOSP)', value: 2.43, color: '#F0EFE9' }
+          ]
+        },
+        boot: {
+          title: 'Cold boot time (sys.boot_completed=1)',
+          note: 'Lower is better. Excludes first-ever initialization boot.',
+          max: 80,
+          unit: ' s',
+          rows: [
+            { label: 'Pixel_6 (Optimized 1st boot)', value: 69.54, color: '#5A5952' },
+            { label: 'Pixel_6 (Stock)', value: 61.61, color: '#5A5952' },
+            { label: 'pixel_a15 (Play Store ON)', value: 57.14, color: '#A9BC8B' },
+            { label: 'lean_a16 (Pure AOSP)', value: 49.79, color: '#F0EFE9' }
+          ]
+        }
+      };
+
+      const chartTitle = document.getElementById('chartTitle');
+      const chartNote = document.getElementById('chartNote');
+      const chartBars = document.getElementById('chartBars');
+
+      function renderChart(key) {
+        const m = METRICS[key];
+        chartTitle.textContent = m.title;
+        chartNote.textContent = m.note;
+        chartBars.innerHTML = m.rows.map(r => {
+          const pct = Math.max(4, Math.min(100, (r.value / m.max) * 100));
+          return `<div class="bar-row"><div class="bar-meta"><span>${r.label}</span><span>${r.value}${m.unit}</span></div><div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${r.color}"></div></div></div>`;
+        }).join('');
+      }
+
+      document.querySelectorAll('.metric-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.metric-btn').forEach(b => b.classList.toggle('active', b === btn));
+          renderChart(btn.getAttribute('data-metric'));
+        });
+      });
+      renderChart('disk');
+
+      /* All 38 MCP tools (from packages/mcp/src/server.ts) */
+      const MCP_TOOLS = [
+        { name: 'list_devices', tier: 'observe', desc: 'List Andromeda AVDs with state, specs, disk size, and ADB serial.' },
+        { name: 'get_device_status', tier: 'observe', desc: 'Get status and metadata for one AVD.' },
+        { name: 'list_profiles', tier: 'observe', desc: 'List built-in presets (lean-a16, lean-a15, pixel-a15).' },
+        { name: 'list_installed_apps', tier: 'observe', desc: 'List installed packages on an AVD (auto-wakes frozen).' },
+        { name: 'take_screenshot', tier: 'observe', desc: 'Capture PNG screenshot; downscaled to 540 px wide inline by default.' },
+        { name: 'get_ui_hierarchy', tier: 'observe', desc: 'Compact Android UI nodes with tap centers (raw=true for full XML).' },
+        { name: 'get_logs', tier: 'observe', desc: 'Read bounded logcat lines (default 100, max 1000) with filters.' },
+        { name: 'get_crash_logs', tier: 'observe', desc: 'Read bounded Android crash buffer (logcat -b crash).' },
+        { name: 'get_current_activity', tier: 'observe', desc: 'Get focused window, top activity, and ANR/crash dialog state.' },
+        { name: 'get_app_info', tier: 'observe', desc: 'Get versionName, versionCode, targetSdk/minSdk, and live PIDs.' },
+        { name: 'get_gfx_info', tier: 'observe', desc: 'Read dumpsys gfxinfo frame count, jank %, and percentiles.' },
+        { name: 'get_resource_usage', tier: 'observe', desc: 'Get host free RAM and optional per-AVD RAM, CPU, and disk metrics.' },
+        { name: 'inspect_storage', tier: 'observe', desc: 'Inspect disk usage across AVDs, snapshots, logs, and temp dirs.' },
+        { name: 'get_audit_log', tier: 'observe', desc: 'Read recent MCP security audit entries.' },
+        { name: 'create_device', tier: 'interact', desc: 'Create an AVD from a preset or custom specs.' },
+        { name: 'start_device', tier: 'interact', desc: 'Start or Quickboot-resume an AVD under daemon supervision.' },
+        { name: 'stop_device', tier: 'interact', desc: 'Stop a running AVD and terminate child emulator processes.' },
+        { name: 'freeze_device', tier: 'interact', desc: 'Save Quickboot snapshot and stop AVD (0 MB RAM, 0% CPU).' },
+        { name: 'set_playstore_enabled', tier: 'interact', desc: 'Enable or pause Play Store (com.android.vending).' },
+        { name: 'install_apk', tier: 'interact', desc: 'Install an .apk onto an AVD (auto-wakes frozen).' },
+        { name: 'uninstall_app', tier: 'interact', desc: 'Uninstall an Android package (auto-wakes frozen).' },
+        { name: 'launch_app', tier: 'interact', desc: 'Launch an installed app by package or explicit activity.' },
+        { name: 'stop_app', tier: 'interact', desc: 'Force-stop a running app on an AVD.' },
+        { name: 'tap', tier: 'interact', desc: 'Tap pixel coordinates (x, y) on an AVD.' },
+        { name: 'long_press', tier: 'interact', desc: 'Long-press (x, y) for duration_ms (default 800 ms).' },
+        { name: 'swipe', tier: 'interact', desc: 'Swipe from (x1, y1) to (x2, y2) over duration_ms.' },
+        { name: 'type_text', tier: 'interact', desc: 'Type text into the focused field on an AVD.' },
+        { name: 'press_key', tier: 'interact', desc: 'Send Android keyevent (e.g. KEYCODE_BACK, KEYCODE_HOME).' },
+        { name: 'clear_logs', tier: 'interact', desc: 'Clear logcat buffer (logcat -c).' },
+        { name: 'clear_app_data', tier: 'interact', desc: 'Clear app storage, cache, and permissions (pm clear).' },
+        { name: 'open_url', tier: 'interact', desc: 'Open a deep link, custom URI, or HTTP/HTTPS URL.' },
+        { name: 'set_app_permission', tier: 'interact', desc: 'Grant or revoke a runtime Android permission.' },
+        { name: 'set_orientation', tier: 'interact', desc: 'Set screen orientation (auto, portrait, landscape, reverse_*).' },
+        { name: 'set_dark_mode', tier: 'interact', desc: 'Set Android night/dark mode (yes, no, or auto).' },
+        { name: 'set_animation_scale', tier: 'interact', desc: 'Set animation scale (0.0 to 10.0; 1.0 to restore).' },
+        { name: 'start_screen_recording', tier: 'interact', desc: 'Start MP4 screen recording (default 15 s, max 60 s).' },
+        { name: 'stop_screen_recording', tier: 'interact', desc: 'Stop recording and pull MP4 to host logs dir.' },
+        { name: 'execute_adb_command', tier: 'admin', desc: 'Run raw ADB args (blocked by default unless enabled).' }
+      ];
+
+      const mcpList = document.getElementById('mcpList');
+      const mcpSearch = document.getElementById('mcpSearch');
+      let mcpTier = 'all';
+
+      function renderMcp() {
+        const q = (mcpSearch.value || '').trim().toLowerCase();
+        const rows = MCP_TOOLS.filter(t => {
+          if (mcpTier !== 'all' && t.tier !== mcpTier) return false;
+          if (!q) return true;
+          return t.name.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q);
+        });
+        if (!rows.length) {
+          mcpList.innerHTML = '<p class="caption">No matching MCP tools.</p>';
+          return;
+        }
+        mcpList.innerHTML = rows.map(t =>
+          `<div class="mcp-item"><span class="mcp-item-name">${t.name}</span><span class="mcp-item-desc">${t.desc}</span><span class="mcp-item-tier">${t.tier === 'admin' ? 'admin / blocked' : t.tier}</span></div>`
+        ).join('');
+      }
+
+      document.querySelectorAll('#mcpTiers .mcp-tier').forEach(btn => {
+        btn.addEventListener('click', () => {
+          mcpTier = btn.getAttribute('data-tier');
+          document.querySelectorAll('#mcpTiers .mcp-tier').forEach(b => b.classList.toggle('active', b === btn));
+          renderMcp();
+        });
+      });
+      mcpSearch.addEventListener('input', renderMcp);
+      renderMcp();
+
+      /* Nav scroll spy */
+      const secs = Array.from(document.querySelectorAll('section[id]'));
+      const navLinks = Array.from(document.querySelectorAll('.nav a'));
+      const spy = new IntersectionObserver(entries => {
+        const hit = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+        if (!hit) return;
+        navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + hit.target.id));
+      }, { rootMargin: '-90px 0px -65% 0px' });
+      secs.forEach(s => spy.observe(s));
+    })();
+  </script>
+</body>
+
+</html>
