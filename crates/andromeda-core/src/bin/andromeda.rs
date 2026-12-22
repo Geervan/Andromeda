@@ -7,6 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use andromeda_core::adb::AdbClient;
+use andromeda_core::cli_ui::{print_banner, print_box, Palette};
 use andromeda_core::config::{find_profile, AndromedaConfig, DEVICE_PROFILES};
 use andromeda_core::error::Result;
 use andromeda_core::ipc::{default_endpoint, IpcClient};
@@ -24,24 +25,52 @@ fn main() -> ExitCode {
 
 fn run() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
+    let pal = Palette::detect();
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
-        print_help();
+        print_help(&pal);
         return Ok(());
     }
     if matches!(args[0].as_str(), "--version" | "-V" | "version") {
-        println!("andromeda v{CURRENT_VERSION}");
+        if pal.color {
+            println!(
+                "  {}  {}  {}",
+                pal.lime("◆ ANDROMEDA"),
+                pal.badge_ok(&format!("v{CURRENT_VERSION}")),
+                pal.dim("Your Android. A little lighter.")
+            );
+        } else {
+            println!("andromeda v{CURRENT_VERSION}");
+        }
         return Ok(());
     }
     if args[0] == "check-update" {
         let info = check_for_update()?;
         if info.update_available {
-            println!(
-                "Update available: v{} -> v{} ({})",
-                info.current_version, info.latest_version, info.release_url
+            print_box(
+                &pal,
+                Some("Update Available"),
+                &[
+                    format!(
+                        "Andromeda {} -> {}",
+                        pal.amber(&format!("v{}", info.current_version)),
+                        pal.lime(&format!("v{}", info.latest_version))
+                    ),
+                    format!("Run {} to install it.", pal.mint("andromeda update")),
+                    pal.dim(&info.release_url),
+                ],
+                (184, 240, 86),
             );
-            println!("Run `andromeda update` to install it.");
         } else {
-            println!("Andromeda is up to date (v{}).", info.current_version);
+            print_box(
+                &pal,
+                Some("Up to Date"),
+                &[format!(
+                    "{} You are running the latest release ({}).",
+                    pal.badge_ok("OK"),
+                    pal.white_bold(&format!("v{}", info.current_version))
+                )],
+                (94, 234, 212),
+            );
         }
         return Ok(());
     }
@@ -54,15 +83,27 @@ fn run() -> Result<()> {
         }
         let report = apply_self_update(force)?;
         if report.updated {
-            println!(
-                "Updated Andromeda v{} -> v{} in {} ({} files).",
-                report.previous_version,
-                report.new_version,
-                report.install_dir,
-                report.files_updated.len()
+            print_box(
+                &pal,
+                Some("Updated"),
+                &[
+                    format!(
+                        "{} v{} -> {} ({} files)",
+                        pal.badge_ok("DONE"),
+                        report.previous_version,
+                        pal.lime(&format!("v{}", report.new_version)),
+                        report.files_updated.len()
+                    ),
+                    pal.dim(&format!("Install dir: {}", report.install_dir)),
+                ],
+                (184, 240, 86),
             );
         } else {
-            println!("Andromeda is already up to date (v{}).", report.previous_version);
+            println!(
+                "  {} Andromeda is already up to date ({}).",
+                pal.badge_ok("OK"),
+                pal.white_bold(&format!("v{}", report.previous_version))
+            );
         }
         return Ok(());
     }
@@ -75,24 +116,45 @@ fn run() -> Result<()> {
         "init" => cmd_init(&cfg, &args[1..]),
         "bootstrap-sdk" => cmd_bootstrap_sdk(&runtime, &cfg),
         "install-image" => cmd_install_image(&runtime, &args[1..]),
-        "doctor" => cmd_doctor(&runtime, &cfg),
+        "doctor" => cmd_doctor(&pal, &runtime, &cfg),
         "profiles" => {
+            println!();
+            println!(
+                "  {}  {}",
+                pal.lime("ANDROMEDA PROFILES"),
+                pal.dim("Tuned Android presets")
+            );
+            println!();
             for p in DEVICE_PROFILES {
+                let (tag_label, tag) = if p.id == "pixel-a15" {
+                    ("RECOMMENDED", pal.badge_ok("RECOMMENDED"))
+                } else if p.id == "lean-a16" {
+                    ("ZERO BLOAT", pal.badge_purple("ZERO BLOAT"))
+                } else {
+                    ("LOW-SPEC", pal.badge_warn("LOW-SPEC"))
+                };
+                let tag_pad = " ".repeat(12usize.saturating_sub(tag_label.len()));
+                let spec = format!("API {:<2} · {} MB · {}", p.api_level, p.ram_mb, p.flavor);
                 println!(
-                    "{:<12} {:<34} api={} flavor={:<22} ram={}MB — {}",
-                    p.id, p.label, p.api_level, p.flavor, p.ram_mb, p.description
+                    "  {}  {}{}  {}  {}",
+                    pal.white_bold(&format!("{:<10}", p.id)),
+                    tag,
+                    tag_pad,
+                    pal.mint(&format!("{:<38}", spec)),
+                    pal.dim(p.description)
                 );
             }
+            println!();
             Ok(())
         }
-        "list" => cmd_list(&runtime),
+        "list" => cmd_list(&pal, &runtime),
         "create" => cmd_create(&runtime, &cfg, &args[1..]),
         "delete" => {
             let name = args.get(1).ok_or_else(|| {
                 andromeda_core::error::AndromedaError::Config("Usage: andromeda delete <name>".into())
             })?;
             runtime.delete_device(name)?;
-            println!("Deleted AVD '{name}'.");
+            println!("  {} Deleted AVD '{}'.", pal.badge_ok("OK"), pal.white_bold(name));
             Ok(())
         }
         "smoke" => cmd_smoke(&runtime, &cfg, &adb, &args[1..]),
@@ -108,27 +170,92 @@ fn run() -> Result<()> {
     }
 }
 
-fn print_help() {
-    println!(
-        "Andromeda Phase 2 CLI\n\
-         Usage:\n\
-         \tandromeda init [--data-dir <path>] [--sdk-dir <path>] [--adb-path <path>]\n\
-         \tandromeda bootstrap-sdk\n\
-         \tandromeda install-image <api> [default|google_apis_playstore]\n\
-         \tandromeda doctor\n\
-         \tandromeda profiles\n\
-         \tandromeda list\n\
-         \tandromeda create <name> [--profile lean-a16|lean-a15|pixel-a15] [--model pixel_9] [--ram 1536|2048] [--cores 4] [--api 34|35|36] [--flavor default|google_apis|google_apis_playstore] [--disk 2048]\n\
-         \tandromeda delete <name>\n\
-         \tandromeda start <name> [--headless] [--snapshot] [--ignore-guardrail]\n\
-         \tandromeda optimize <name> [--keep-playstore] [--ignore-guardrail]\n\
-         \tandromeda unoptimize <name> [--ignore-guardrail]\n\
-         \tandromeda playstore <on|off> <name> [--ignore-guardrail]\n\
-         \tandromeda smoke <name> --apk <path> --pkg <package> [--activity <comp>] [--windowed] [--ignore-guardrail]\n\
-         \tandromeda bench <name> [--windowed] [--ignore-guardrail]\n\
-         \tandromeda daemon <ping|status|up <name>|down <name>|freeze <name>|playstore <on|off> <name>|storage|prune [name]|audit|shutdown>\n\
-         \tandromeda check-update | update [--force] | --version"
+fn print_help(p: &Palette) {
+    print_banner(p, CURRENT_VERSION);
+
+    print_box(
+        p,
+        Some("Quick Start"),
+        &[
+            format!(
+                "{}  {}  {}",
+                p.dim("1."),
+                p.lime(&format!("{:<40}", "andromeda doctor")),
+                p.dim("Inspect SDK, WHPX/HVF accel, RAM & AVDs")
+            ),
+            format!(
+                "{}  {}  {}",
+                p.dim("2."),
+                p.lime(&format!("{:<40}", "andromeda bootstrap-sdk")),
+                p.dim("Install Platform-Tools & Emulator (~350 MB)")
+            ),
+            format!(
+                "{}  {}  {}",
+                p.dim("3."),
+                p.lime(&format!("{:<40}", "andromeda create dev --profile pixel-a15")),
+                p.dim("Provision tuned AVD (or lean-a16)")
+            ),
+            format!(
+                "{}  {}  {}",
+                p.dim("4."),
+                p.lime(&format!("{:<40}", "andromeda start dev --windowed")),
+                p.dim("Launch clean with auto snapshot cleanup")
+            ),
+        ],
+        (197, 163, 250),
     );
+    println!();
+
+    let sections: [(&str, (u8, u8, u8), &[(&str, &str)]); 4] = [
+        (
+            "SETUP & HEALTH",
+            (184, 240, 86),
+            &[
+                ("init [--data-dir <p>] [--sdk-dir <p>]", "Write paths into andromeda.toml"),
+                ("bootstrap-sdk", "Zero-Java install of ADB & Emulator"),
+                ("install-image <api> [default|google_apis_playstore]", "Download Android OS image"),
+                ("doctor", "Check SDK, hypervisor, RAM & AVDs"),
+            ],
+        ),
+        (
+            "DEVICES",
+            (94, 234, 212),
+            &[
+                ("profiles", "Show built-in device presets"),
+                ("list", "List discovered AVDs & disk sizes"),
+                ("create <name> [--profile ...] [--ram <mb>]", "Create a new tuned AVD"),
+                ("start <name> [--headless] [--snapshot]", "Boot an AVD (--windowed / --headless)"),
+                ("delete <name>", "Delete an AVD from disk"),
+            ],
+        ),
+        (
+            "OPTIMIZATION & TESTING",
+            (197, 163, 250),
+            &[
+                ("optimize <name> [--keep-playstore]", "Disable background Google bloat (-78% CPU)"),
+                ("unoptimize <name>", "Restore disabled packages cleanly"),
+                ("playstore <on|off> <name>", "Pause or resume Play Store churn"),
+                ("smoke <name> --apk <p> --pkg <id>", "Run automated UI + logcat smoke check"),
+                ("bench <name> [--windowed]", "Measure cold vs Quickboot RAM/CPU"),
+            ],
+        ),
+        (
+            "DAEMON & UPDATES",
+            (247, 201, 72),
+            &[
+                ("daemon <up|down|freeze|status|storage|prune|shutdown>", "Control shared local daemon"),
+                ("check-update | update [--force] | --version", "Check & install latest GitHub release"),
+            ],
+        ),
+    ];
+
+    for (heading, (r, g, b), rows) in sections {
+        println!("  {}", p.bold_rgb(r, g, b, heading));
+        for (cmd, desc) in rows {
+            println!("    {}  {}", p.white_bold(&format!("{cmd:<52}")), p.dim(desc));
+        }
+        println!();
+    }
 }
 
 fn cmd_init(base_cfg: &AndromedaConfig, args: &[String]) -> Result<()> {
@@ -208,44 +335,91 @@ fn cmd_install_image(runtime: &AvdRuntime, args: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn cmd_doctor(runtime: &AvdRuntime, cfg: &AndromedaConfig) -> Result<()> {
+fn cmd_doctor(pal: &Palette, runtime: &AvdRuntime, cfg: &AndromedaConfig) -> Result<()> {
     let report = runtime.doctor()?;
-    println!("=== Andromeda Doctor ===");
-    println!("SDK dir          : {}", report.sdk_dir.display());
-    println!("ADB path         : {}", report.adb_path.display());
-    println!("Data/AVD dir     : {}", cfg.avd_dir().display());
-    println!("Temp dir         : {}", cfg.tmp_dir().display());
-    println!("Host ABI         : {}", report.host_abi);
-    println!("SDK ready        : {}", report.sdk_status.sdk_ready);
-    println!("Emulator version : {}", report.emulator_version);
-    println!("Accel status     : {}", report.accel_status);
-    println!(
-        "Host RAM         : {} MB available / {} MB total (guardrail floor: {} MB)",
-        report.host_memory.available_mb,
-        report.host_memory.total_mb,
-        cfg.host_guardrails.min_host_free_ram_mb
+    let sdk_badge = if report.sdk_status.sdk_ready {
+        pal.badge_ok("READY")
+    } else {
+        pal.badge_warn("MISSING")
+    };
+    let images_text = if report.installed_images.is_empty() {
+        pal.dim("None")
+    } else {
+        report
+            .installed_images
+            .iter()
+            .map(|s| s.replace("system-images;", ""))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let avds_text = if report.available_avds.is_empty() {
+        pal.dim("None")
+    } else {
+        report.available_avds.join(", ")
+    };
+
+    println!();
+    print_box(
+        pal,
+        Some(&format!("Andromeda Doctor · v{CURRENT_VERSION}")),
+        &[
+            format!("{} {}", pal.dim("SDK Status   :"), sdk_badge),
+            format!("{} {}", pal.dim("SDK Dir      :"), report.sdk_dir.display()),
+            format!("{} {}", pal.dim("ADB Path     :"), report.adb_path.display()),
+            format!("{} {}", pal.dim("AVD Dir      :"), cfg.avd_dir().display()),
+            format!("{} {}", pal.dim("Temp Dir     :"), cfg.tmp_dir().display()),
+            format!(
+                "{} {}  ({})",
+                pal.dim("Emulator     :"),
+                report.emulator_version,
+                report.host_abi
+            ),
+            format!("{} {}", pal.dim("Hypervisor   :"), pal.mint(&report.accel_status)),
+            format!(
+                "{} {} MB free / {} MB total (floor: {} MB)",
+                pal.dim("Host RAM     :"),
+                pal.lime(&report.host_memory.available_mb.to_string()),
+                report.host_memory.total_mb,
+                cfg.host_guardrails.min_host_free_ram_mb
+            ),
+            format!("{} {}", pal.dim("OS Images    :"), images_text),
+            format!("{} {}", pal.dim("AVDs Found   :"), pal.white_bold(&avds_text)),
+        ],
+        (94, 234, 212),
     );
-    println!("Installed images : {}", report.installed_images.join(", "));
-    println!("Available AVDs   : {}", report.available_avds.join(", "));
+    println!();
     Ok(())
 }
 
-fn cmd_list(runtime: &AvdRuntime) -> Result<()> {
+fn cmd_list(pal: &Palette, runtime: &AvdRuntime) -> Result<()> {
     let devices = runtime.list_devices()?;
     if devices.is_empty() {
-        println!("No AVDs found.");
+        println!("  {} No AVDs found. Run `andromeda create dev --profile lean-a16`.", pal.badge_warn("EMPTY"));
         return Ok(());
     }
+    println!();
+    println!(
+        "  {}  {}",
+        pal.lime("ANDROMEDA DEVICES"),
+        pal.dim(&format!("{} AVDs on disk", devices.len()))
+    );
+    println!();
     for d in devices {
+        let model = d.device_model.as_deref().unwrap_or("-");
+        let api = d.api_level.map(|a| format!("API {a}")).unwrap_or_else(|| "-".into());
+        let ram = d.ram_mb.map(|r| format!("{r} MB")).unwrap_or_else(|| "-".into());
+        let disk = format!("{:.2} GB", (d.disk_bytes as f64) / (1024.0 * 1024.0 * 1024.0));
         println!(
-            "{:<26} model={:<12} api={:<4} ram={}MB disk={:.1}MB",
-            d.name,
-            d.device_model.as_deref().unwrap_or("-"),
-            d.api_level.map(|a| a.to_string()).unwrap_or_else(|| "-".into()),
-            d.ram_mb.map(|r| r.to_string()).unwrap_or_else(|| "-".into()),
-            (d.disk_bytes as f64) / (1024.0 * 1024.0)
+            "  {}  {}  {}  {}  {}  {}",
+            pal.lime("●"),
+            pal.white_bold(&format!("{:<24}", d.name)),
+            pal.purple(&format!("{:<8}", api)),
+            pal.mint(&format!("{:<9}", ram)),
+            pal.dim(&format!("{:<10}", model)),
+            pal.amber(&disk)
         );
     }
+    println!();
     Ok(())
 }
 

@@ -1,5 +1,6 @@
 pub mod adb;
 pub mod audit;
+pub mod cli_ui;
 pub mod config;
 pub mod error;
 pub mod ipc;
