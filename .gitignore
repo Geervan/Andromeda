@@ -26,7 +26,6 @@ Thumbs.db
 .idea/
 
 # Keep project docs/notes local until public release
-README.md
 /docs/
 andromeda.toml.example
 
