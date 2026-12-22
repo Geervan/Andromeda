@@ -37,14 +37,50 @@
 *::before,
 *::after {
   box-sizing: border-box;
-  -webkit-tap-highlight-color: transparent;
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
 }
 
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 76px;
   overflow-x: hidden;
-  -webkit-tap-highlight-color: transparent;
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+}
+
+a,
+button,
+summary,
+input,
+[role="button"],
+.p-card,
+.hq-btn,
+.pager-link {
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+  touch-action: manipulation;
+}
+
+button,
+summary,
+.btn-primary,
+.btn-secondary,
+.btn-sm,
+.btn-sm-ghost,
+.hq-btn,
+.tab,
+.seg-btn,
+.tier-btn,
+.p-card,
+.metric-btn,
+.social-btn,
+.nav-toggle,
+.mobile-nav-close,
+.mobile-nav a {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
 }
 
 body {
