@@ -110,8 +110,8 @@
       unit: ' GB',
       rows: [
         { label: 'Pixel_6 (Stock / Opt.)', value: 11.26, color: '#3a3f4b', delta: 'baseline' },
-        { label: 'pixel_a15 (Play Store ON)', value: 3.16, color: '#b4bccb', delta: '-71.9%' },
-        { label: 'lean_a16 (Pure AOSP)', value: 2.63, color: '#ffffff', delta: '-76.6%', best: true }
+        { label: 'pixel_a15 (Play Store ON)', value: 3.16, color: '#b4bccb', delta: '-71.9%', recommended: true },
+        { label: 'lean_a16 (Pure AOSP)', value: 2.63, color: '#ffffff', delta: '-76.6%' }
       ]
     },
     ram: {
@@ -123,8 +123,8 @@
       rows: [
         { label: 'Pixel_6 (Optimized)', value: 3277, color: '#687082', delta: '+1.0%' },
         { label: 'Pixel_6 (Stock)', value: 3245, color: '#3a3f4b', delta: 'baseline' },
-        { label: 'pixel_a15 (Play Store ON)', value: 3114, color: '#b4bccb', delta: '-4.0%' },
-        { label: 'lean_a16 (Pure AOSP)', value: 2656, color: '#ffffff', delta: '-18.2%', best: true }
+        { label: 'pixel_a15 (Play Store ON)', value: 3114, color: '#b4bccb', delta: '-4.0%', recommended: true },
+        { label: 'lean_a16 (Pure AOSP)', value: 2656, color: '#ffffff', delta: '-18.2%' }
       ]
     },
     cpu: {
@@ -134,10 +134,10 @@
       max: 28,
       unit: '%',
       rows: [
-        { label: 'pixel_a15 (Play ON, unoptimized)', value: 25.46, color: '#b4bccb', delta: 'pre-opt.' },
+        { label: 'pixel_a15 (Play ON, unoptimized)', value: 25.46, color: '#b4bccb', delta: 'pre-opt.', recommended: true },
         { label: 'Pixel_6 (Stock)', value: 23.33, color: '#3a3f4b', delta: 'baseline' },
         { label: 'Pixel_6 (Optimized)', value: 4.96, color: '#687082', delta: '-78.7%' },
-        { label: 'lean_a16 (Pure AOSP)', value: 2.43, color: '#ffffff', delta: '-89.6%', best: true }
+        { label: 'lean_a16 (Pure AOSP)', value: 2.43, color: '#ffffff', delta: '-89.6%' }
       ]
     },
     boot: {
@@ -149,8 +149,8 @@
       rows: [
         { label: 'Pixel_6 (Optimized 1st boot)', value: 69.54, color: '#687082', delta: '+12.9%' },
         { label: 'Pixel_6 (Stock)', value: 61.61, color: '#3a3f4b', delta: 'baseline' },
-        { label: 'pixel_a15 (Play Store ON)', value: 57.14, color: '#b4bccb', delta: '-7.3%' },
-        { label: 'lean_a16 (Pure AOSP)', value: 49.79, color: '#ffffff', delta: '-19.2%', best: true }
+        { label: 'pixel_a15 (Play Store ON)', value: 57.14, color: '#b4bccb', delta: '-7.3%', recommended: true },
+        { label: 'lean_a16 (Pure AOSP)', value: 49.79, color: '#ffffff', delta: '-19.2%' }
       ]
     }
   };
@@ -167,11 +167,11 @@
     chartNote.textContent = m.note;
     chartBars.innerHTML = m.rows.map(r => {
       const pct = Math.max(4, Math.min(100, (r.value / m.max) * 100));
-      const bestTag = r.best ? '<span class="chip chip-forest">best</span>' : '';
-      const deltaCls = r.best ? ' is-best' : (r.delta === 'baseline' ? ' is-base' : '');
+      const tag = r.recommended ? '<span class="chip chip-forest">recommended</span>' : '';
+      const deltaCls = r.delta === 'baseline' ? ' is-base' : '';
       return `<div class="bar-row">
         <div class="bar-meta">
-          <span class="bar-name${r.best ? ' is-best' : ''}">${r.label} ${bestTag}</span>
+          <span class="bar-name${r.recommended ? ' is-best' : ''}">${r.label} ${tag}</span>
           <span class="bar-val">${r.value}${m.unit}<span class="bar-delta${deltaCls}">${r.delta}</span></span>
         </div>
         <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${r.color}"></div></div>
@@ -432,7 +432,8 @@
       { kind: 'section', title: 'Quickstart (CLI & Desktop App)', href: 'quickstart.html', text: 'profiles lean-a16 lean-a15 pixel-a15 install bootstrap-sdk optimize freeze os paths windows macos linux' },
       { kind: 'section', title: 'Benchmarks', href: 'benchmarks.html', text: 'disk ram cpu cold boot pixel_6 lean_a16 pixel_a15 freeze wake 8.63 gb 2.43% 4.11 s' },
       { kind: 'section', title: 'MCP Setup (38 tools)', href: 'mcp.html', text: 'antigravity claude desktop cursor env vars audit readOnlyHint compact xml 540px' },
-      { kind: 'section', title: 'CLI Reference', href: 'cli.html', text: 'doctor create start daemon optimize unoptimize smoke bench update version' }
+      { kind: 'section', title: 'CLI Reference', href: 'cli.html', text: 'doctor create start daemon optimize unoptimize smoke bench update version' },
+      { kind: 'section', title: 'Credits', href: 'credits.html', text: 'geervan aditi kishore adtkre contributors github authors' }
     ];
 
     function runGlobalSearch() {
@@ -535,5 +536,122 @@
       sideLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + hit.target.id));
     }, { rootMargin: '-90px 0px -65% 0px' });
     secs.forEach(s => spy.observe(s));
+  }
+
+  /* ---------- Mobile Hamburger Menu (slide-in drawer) ---------- */
+  const navToggle = document.getElementById('navToggle');
+  const masthead = document.querySelector('.masthead');
+  const desktopNav = document.querySelector('.masthead .nav');
+  if (navToggle && masthead && desktopNav) {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'mobile-backdrop';
+
+    const mobileNav = document.createElement('nav');
+    mobileNav.id = 'mobileNav';
+    mobileNav.className = 'mobile-nav';
+    mobileNav.setAttribute('aria-label', 'Mobile navigation');
+    mobileNav.setAttribute('aria-hidden', 'true');
+
+    const head = document.createElement('div');
+    head.className = 'mobile-nav-head';
+    const headTitle = document.createElement('span');
+    headTitle.textContent = 'Andromeda';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'mobile-nav-close';
+    closeBtn.setAttribute('aria-label', 'Close navigation');
+    closeBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><line x1="3.5" y1="3.5" x2="12.5" y2="12.5" /><line x1="12.5" y1="3.5" x2="3.5" y2="12.5" /></svg>';
+    head.appendChild(headTitle);
+    head.appendChild(closeBtn);
+    mobileNav.appendChild(head);
+
+    const homeGhost = masthead.querySelector('.btn-sm-ghost');
+    if (homeGhost) {
+      const homeLink = document.createElement('a');
+      homeLink.href = homeGhost.getAttribute('href') || 'index.html';
+      homeLink.textContent = 'Home';
+      mobileNav.appendChild(homeLink);
+    }
+
+    desktopNav.querySelectorAll('a').forEach(a => {
+      const item = document.createElement('a');
+      item.href = a.getAttribute('href');
+      item.textContent = a.textContent;
+      if (a.classList.contains('active')) item.classList.add('active');
+      mobileNav.appendChild(item);
+    });
+
+    const dlBtn = masthead.querySelector('.btn-sm');
+    if (dlBtn) {
+      const dlLink = document.createElement('a');
+      dlLink.className = 'mobile-nav-dl';
+      dlLink.href = dlBtn.getAttribute('href');
+      if (dlBtn.hasAttribute('target')) dlLink.setAttribute('target', dlBtn.getAttribute('target'));
+      if (dlBtn.hasAttribute('rel')) dlLink.setAttribute('rel', dlBtn.getAttribute('rel'));
+      dlLink.textContent = dlBtn.textContent;
+      mobileNav.appendChild(dlLink);
+    }
+
+    document.body.appendChild(backdrop);
+    document.body.appendChild(mobileNav);
+
+    const menuSvg = navToggle.querySelector('svg');
+    if (menuSvg) menuSvg.classList.add('icon-menu');
+    navToggle.insertAdjacentHTML(
+      'beforeend',
+      '<svg class="icon-close" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><line x1="3.5" y1="3.5" x2="12.5" y2="12.5" /><line x1="12.5" y1="3.5" x2="3.5" y2="12.5" /></svg>'
+    );
+
+    let isOpen = false;
+    function setMenuOpen(open) {
+      isOpen = Boolean(open);
+      mobileNav.classList.toggle('is-open', isOpen);
+      backdrop.classList.toggle('is-open', isOpen);
+      mobileNav.setAttribute('aria-hidden', String(!isOpen));
+      navToggle.setAttribute('aria-expanded', String(isOpen));
+    }
+
+    function stopScroll(e) {
+      if (isOpen) e.preventDefault();
+    }
+
+    navToggle.addEventListener('click', e => {
+      e.stopPropagation();
+      setMenuOpen(!isOpen);
+    });
+    closeBtn.addEventListener('click', () => setMenuOpen(false));
+    backdrop.addEventListener('click', () => setMenuOpen(false));
+    backdrop.addEventListener('wheel', stopScroll, { passive: false });
+    backdrop.addEventListener('touchmove', stopScroll, { passive: false });
+    mobileNav.addEventListener('wheel', stopScroll, { passive: false });
+    mobileNav.addEventListener('touchmove', stopScroll, { passive: false });
+    mobileNav.addEventListener('click', e => {
+      const link = e.target.closest('a');
+      if (!link) return;
+      if (link.getAttribute('href')?.startsWith('#') || link.pathname === location.pathname || link.getAttribute('target') === '_blank') {
+        setMenuOpen(false);
+      }
+    });
+
+    let touchX = 0;
+    let touchY = 0;
+    mobileNav.addEventListener('touchstart', e => {
+      if (!e.touches.length) return;
+      touchX = e.touches[0].clientX;
+      touchY = e.touches[0].clientY;
+    }, { passive: true });
+    mobileNav.addEventListener('touchend', e => {
+      if (!isOpen || !e.changedTouches.length) return;
+      const dx = e.changedTouches[0].clientX - touchX;
+      const dy = Math.abs(e.changedTouches[0].clientY - touchY);
+      if (dx > 50 && dx > dy) setMenuOpen(false);
+    }, { passive: true });
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && isOpen) setMenuOpen(false);
+    });
+    window.addEventListener('resize', () => {
+      if (window.innerWidth > 820 && isOpen) setMenuOpen(false);
+    });
   }
 })();
