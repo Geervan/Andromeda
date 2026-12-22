@@ -1,10 +1,18 @@
 # Andromeda
 
+<div align="center">
+
+<img src="webpage/assets/favicon.png" alt="Andromeda logo" width="112" />
+
 **Your Android. A little lighter.**
 
-Run Android 15 and 16 without installing Java or Android Studio. Andromeda provisions Google SDK tools directly, lets you freeze idle emulators to `0 MB` RAM and wake them in ~4 seconds, and exposes 38 token-optimized MCP tools so coding agents can drive the exact same live device.
+[Website & Docs](https://geervan.github.io/Andromeda/) · [Check Releases](https://github.com/Geervan/Andromeda/releases) · [Install](#install) · [Available Models](#available-models) · [Benchmarks](#benchmarks)
 
-[Website & Docs](https://geervan.github.io/Andromeda/) · [Check Releases](https://github.com/Geervan/Andromeda/releases) · [Windows / macOS / Linux](#install) · [Available Models](#available-models) · [Benchmarks](#benchmarks)
+</div>
+
+---
+
+Run Android 15 and 16 without installing Java or Android Studio. Andromeda provisions Google SDK tools directly, lets you freeze idle emulators to `0 MB` RAM and wake them in ~4 seconds, and exposes 38 token-optimized MCP tools so coding agents can drive the exact same live device.
 
 ---
 
