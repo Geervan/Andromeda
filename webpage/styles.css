@@ -37,12 +37,14 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 76px;
   overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
