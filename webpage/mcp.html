@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MCP Setup: Andromeda v0.1.0</title>
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <meta name="description" content="Connect Antigravity, Claude Desktop, or Cursor to Andromeda over MCP and browse all 38 token-optimized tools." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a href="index.html" class="brand">Andromeda <span class="brand-ver">docs</span></a>
+      <nav class="nav" aria-label="Primary">
+        <a href="index.html#install">Install</a>
+        <a href="quickstart.html">Quickstart</a>
+        <a href="benchmarks.html">Benchmarks</a>
+        <a href="mcp.html" class="active">MCP</a>
+        <a href="cli.html">CLI</a>
+        <a href="credits.html">Credits</a>
+      </nav>
+      <div class="nav-right">
+        <a href="index.html" class="btn-sm-ghost">&larr; Home</a>
+        <a href="https://github.com/Geervan/Andromeda/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer" class="btn-sm">Download v0.1.0</a>
+        <button type="button" class="nav-toggle" id="navToggle" aria-label="Toggle navigation" aria-expanded="false" aria-controls="mobileNav">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <line x1="2.5" y1="4.5" x2="13.5" y2="4.5" />
+            <line x1="2.5" y1="8" x2="13.5" y2="8" />
+            <line x1="2.5" y1="11.5" x2="13.5" y2="11.5" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="docs-shell">
+      <aside class="sidebar" aria-label="Docs navigation">
+        <div class="side-search-wrap">
+          <input type="text" class="side-search" id="sideSearch" placeholder="Search docs..." autocomplete="off" aria-label="Search documentation" />
+          <span class="side-kbd">/</span>
+          <div class="side-results" id="sideResults" hidden></div>
+        </div>
+
+        <ul class="side-nav">
+          <li><a href="quickstart.html"><span>Quickstart</span><span class="side-count">CLI / App</span></a></li>
+          <li><a href="benchmarks.html"><span>Benchmarks</span><span class="side-count">4 metrics</span></a></li>
+          <li><a href="mcp.html" class="active"><span>MCP setup</span><span class="side-count">38 / 6</span></a></li>
+          <li><a href="cli.html"><span>CLI reference</span><span class="side-count">4 groups</span></a></li>
+          <li><a href="credits.html"><span>Credits</span><span class="side-count">2 authors</span></a></li>
+        </ul>
+
+        <div class="side-foot">
+          Need the installer?<br />
+          <a href="index.html#install">Go to Install &rarr;</a>
+        </div>
+      </aside>
+
+      <div class="docs-main">
+        <section class="docs-sec" id="mcp">
+          <span class="sec-eyebrow is-slate">03 &middot; AI Agents (MCP)</span>
+          <h2>MCP setup</h2>
+          <p class="docs-lead">Point your coding agent at <code>andromeda-mcp.cjs</code> (requires Node.js). UI XML is compacted with tap centers pre-computed, and inline screenshots are downscaled to <strong>540 px wide</strong> by default.</p>
+
+          <div class="tabs" data-tabgroup="mcp">
+            <div class="tablist" role="tablist">
+              <button class="tab active" type="button" data-tab="m-ag">Antigravity</button>
+              <button class="tab" type="button" data-tab="m-cl">Claude Desktop</button>
+              <button class="tab" type="button" data-tab="m-cu">Cursor</button>
+              <button class="tab" type="button" data-tab="m-en">Env vars</button>
+            </div>
+
+            <div class="tab-panel active" data-panel="m-ag">
+              <div class="code">
+                <div class="code-head"><span>~/.gemini/antigravity/mcp_config.json (Windows example)</span><button class="copy" type="button" aria-label="Copy command">Copy</button></div>
+                <pre><code>{
+  "mcpServers": {
+    "andromeda": {
+      "command": "node",
+      "args": ["C:\\Users\\YOUR_NAME\\AppData\\Local\\Andromeda\\bin\\andromeda-mcp.cjs"]
+    }
+  }
+}</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" data-panel="m-cl">
+              <div class="code">
+                <div class="code-head"><span>claude_desktop_config.json (Linux example)</span><button class="copy" type="button" aria-label="Copy command">Copy</button></div>
+                <pre><code>{
+  "mcpServers": {
+    "andromeda": {
+      "command": "node",
+      "args": ["/home/YOUR_NAME/.local/share/andromeda/bin/andromeda-mcp.cjs"]
+    }
+  }
+}</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" data-panel="m-cu">
+              <div class="code">
+                <div class="code-head"><span>.cursor/mcp.json (macOS example)</span><button class="copy" type="button" aria-label="Copy command">Copy</button></div>
+                <pre><code>{
+  "mcpServers": {
+    "andromeda": {
+      "command": "node",
+      "args": ["/Users/YOUR_NAME/.local/share/andromeda/bin/andromeda-mcp.cjs"]
+    }
+  }
+}</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" data-panel="m-en">
+              <div class="code">
+                <div class="code-head"><span>Optional env vars</span><button class="copy" type="button" aria-label="Copy command">Copy</button></div>
+                <pre><code>ANDROMEDA_CALLER        # Caller label in mcp-audit.jsonl (default: "mcp")
+ANDROMEDA_IPC_ENDPOINT  # Override IPC endpoint for andromed
+ANDROMEDA_DAEMON_BIN    # Explicit path to andromed binary</code></pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="insight-bar">
+            <strong>Security defaults:</strong> Every call logs to <code>mcp-audit.jsonl</code>. All 14 inspection tools carry <code>readOnlyHint: true</code>. Raw ADB (<code>execute_adb_command</code>) is <strong>blocked by default</strong> unless enabled in <code>andromeda.toml</code>. Pass <code>raw: true</code> on <code>get_ui_hierarchy</code> or <code>full_res: true</code> on <code>take_screenshot</code> for uncompressed output.
+          </div>
+
+          <h3>All 38 tools, grouped</h3>
+          <div class="filter-bar">
+            <input type="text" class="search-input" id="mcpSearch" placeholder="Filter by name, description, or group..." autocomplete="off" />
+            <div class="tier-group" id="mcpTiers">
+              <button class="tier-btn active" type="button" data-tier="all">all</button>
+              <button class="tier-btn" type="button" data-tier="observe">read-only</button>
+              <button class="tier-btn" type="button" data-tier="interact">interact</button>
+              <button class="tier-btn" type="button" data-tier="admin">admin</button>
+            </div>
+          </div>
+          <div class="filter-count" id="mcpCount">Showing 38 of 38 tools across 6 groups</div>
+          <div id="mcpList"></div>
+
+          <nav class="page-pager" aria-label="Pagination">
+            <a href="benchmarks.html" class="pager-link"><span class="pager-dir">&larr; Previous</span><span class="pager-title">Benchmarks</span></a>
+            <a href="cli.html" class="pager-link is-next"><span class="pager-dir">Next &rarr;</span><span class="pager-title">CLI reference</span></a>
+          </nav>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span>Andromeda v0.1.0 &middot; Your Android, a little lighter.</span>
+      <div class="footer-links">
+        <a href="index.html">Home</a>
+        <a href="index.html#install">Install</a>
+        <a href="credits.html">Credits</a>
+        <a href="https://github.com/Geervan/Andromeda/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">Download v0.1.0</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="site.js"></script>
+</body>
+</html>

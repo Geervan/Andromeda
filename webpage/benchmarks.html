@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Benchmarks: Andromeda v0.1.0</title>
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <meta name="description" content="Side-by-side disk, RAM, idle CPU, cold boot, and Freeze wake benchmarks comparing Pixel_6, pixel_a15, and lean_a16." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a href="index.html" class="brand">Andromeda <span class="brand-ver">docs</span></a>
+      <nav class="nav" aria-label="Primary">
+        <a href="index.html#install">Install</a>
+        <a href="quickstart.html">Quickstart</a>
+        <a href="benchmarks.html" class="active">Benchmarks</a>
+        <a href="mcp.html">MCP</a>
+        <a href="cli.html">CLI</a>
+        <a href="credits.html">Credits</a>
+      </nav>
+      <div class="nav-right">
+        <a href="index.html" class="btn-sm-ghost">&larr; Home</a>
+        <a href="https://github.com/Geervan/Andromeda/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer" class="btn-sm">Download v0.1.0</a>
+        <button type="button" class="nav-toggle" id="navToggle" aria-label="Toggle navigation" aria-expanded="false" aria-controls="mobileNav">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <line x1="2.5" y1="4.5" x2="13.5" y2="4.5" />
+            <line x1="2.5" y1="8" x2="13.5" y2="8" />
+            <line x1="2.5" y1="11.5" x2="13.5" y2="11.5" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="docs-shell">
+      <aside class="sidebar" aria-label="Docs navigation">
+        <div class="side-search-wrap">
+          <input type="text" class="side-search" id="sideSearch" placeholder="Search docs..." autocomplete="off" aria-label="Search documentation" />
+          <span class="side-kbd">/</span>
+          <div class="side-results" id="sideResults" hidden></div>
+        </div>
+
+        <ul class="side-nav">
+          <li><a href="quickstart.html"><span>Quickstart</span><span class="side-count">CLI / App</span></a></li>
+          <li><a href="benchmarks.html" class="active"><span>Benchmarks</span><span class="side-count">4 metrics</span></a></li>
+          <li><a href="mcp.html"><span>MCP setup</span><span class="side-count">38 / 6</span></a></li>
+          <li><a href="cli.html"><span>CLI reference</span><span class="side-count">4 groups</span></a></li>
+          <li><a href="credits.html"><span>Credits</span><span class="side-count">2 authors</span></a></li>
+        </ul>
+
+        <div class="side-foot">
+          Need the installer?<br />
+          <a href="index.html#install">Go to Install &rarr;</a>
+        </div>
+      </aside>
+
+      <div class="docs-main">
+        <section class="docs-sec" id="benchmarks">
+          <span class="sec-eyebrow is-sand">02 &middot; Real Measurements</span>
+          <h2>8.63 GB lighter. Almost 10x quieter.</h2>
+          <p class="docs-lead">Measured on one Windows laptop (16 threads, 15.64 GB RAM, Intel UHD Graphics), comparing a stock Android Studio AVD (<code>Pixel_6</code>) against <code>pixel_a15</code> and <code>lean_a16</code>. Run <code>andromeda bench &lt;avd&gt;</code> on your own machine to compare.</p>
+
+          <div class="bench-hero">
+            <div class="bench-card">
+              <div class="bench-card-top"><span>Disk footprint</span><span class="chip chip-forest">-76.6%</span></div>
+              <div class="bench-big is-forest">2.63 GB</div>
+              <div class="bench-pair">was <strong>11.26 GB</strong> on Pixel_6</div>
+              <div class="bench-why">Pure AOSP image + snapshot cleanup on <code>daemon down</code>.</div>
+            </div>
+            <div class="bench-card">
+              <div class="bench-card-top"><span>Idle host CPU</span><span class="chip chip-forest">-89.6%</span></div>
+              <div class="bench-big">2.43%</div>
+              <div class="bench-pair">was <strong>23.33%</strong> on stock Pixel_6</div>
+              <div class="bench-why">Fans stay quiet while your editor and compiler run.</div>
+            </div>
+            <div class="bench-card">
+              <div class="bench-card-top"><span>Wake from Freeze</span><span class="chip chip-sand">Play Store ON</span></div>
+              <div class="bench-big is-sand">4.11 s</div>
+              <div class="bench-pair">from <strong>0 MB RAM / 0% CPU</strong></div>
+              <div class="bench-why"><code>pixel_a15</code> keeps Google services &amp; still beats Pixel_6 disk by 8.1 GB.</div>
+            </div>
+          </div>
+
+          <div class="tablist" role="tablist" aria-label="Benchmark metric">
+            <button class="tab active metric-btn" type="button" data-metric="disk">Disk (GB)</button>
+            <button class="tab metric-btn" type="button" data-metric="ram">Idle RAM (MB)</button>
+            <button class="tab metric-btn" type="button" data-metric="cpu">Idle CPU (%)</button>
+            <button class="tab metric-btn" type="button" data-metric="boot">Cold boot (s)</button>
+          </div>
+
+          <div class="chart">
+            <div class="chart-title" id="chartTitle">Total disk footprint (AVD + OS image)</div>
+            <div class="chart-note" id="chartNote">Lower is better. Andromeda AVDs measured after daemon down purges the Quickboot snapshot.</div>
+            <div id="chartBars"></div>
+            <p class="chart-takeaway" id="chartTakeaway"></p>
+          </div>
+
+          <details class="cat-acc">
+            <summary><span class="cat-head"><span class="cat-title">Full raw benchmark tables</span><span class="cat-count">2 tables</span></span></summary>
+            <div class="cat-body">
+              <div class="tbl-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Emulator</th><th>OS image</th><th>Normal close</th><th>daemon down</th><th>Total disk</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td><strong>Pixel_6</strong> (Stock / Opt.)</td><td>4.27 GB</td><td>6.99 GB</td><td>N/A</td><td><strong>11.26 GB</strong></td></tr>
+                    <tr><td><strong>pixel_a15</strong> (Play ON)</td><td>2.11 GB</td><td>3.04 GB</td><td>1.05 GB</td><td>5.15 / <strong>3.16 GB</strong></td></tr>
+                    <tr><td><strong>lean_a16</strong> (Pure AOSP)</td><td>1.91 GB</td><td>2.15 GB</td><td>0.72 GB</td><td>4.06 / <strong>2.63 GB</strong></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="tbl-wrap" style="margin-top:16px">
+                <table>
+                  <thead>
+                    <tr><th>Metric</th><th>Pixel_6 stock</th><th>Pixel_6 opt.</th><th>pixel_a15</th><th>lean_a16</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td>Cold boot</td><td>61.61 s</td><td>69.54 / 63.18 s</td><td>57.14 s</td><td><strong>49.79 s</strong></td></tr>
+                    <tr><td>PC RAM (60s idle, WS)</td><td>3,245 MB</td><td>3,252 / 3,277 MB</td><td>3,114 MB</td><td><strong>2,656 MB</strong></td></tr>
+                    <tr><td>Idle CPU (25s avg)</td><td>23.33%</td><td>4.96% / 14.67%</td><td>25.46%*</td><td><strong>2.43%</strong></td></tr>
+                    <tr><td>Android MemAvailable</td><td>632.4 MB</td><td>796.2 MB</td><td>754.8 MB</td><td>471.8 MB (of 1.5G)</td></tr>
+                    <tr><td>Android processes</td><td>411</td><td>407 to 409</td><td>368</td><td><strong>364</strong></td></tr>
+                    <tr><td>Freeze to wake</td><td>N/A</td><td>N/A</td><td>5.72 s to <strong>4.11 s</strong></td><td>5.81 s to <strong>4.66 s</strong></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="caption" style="padding-bottom:6px">* <code>pixel_a15</code> was measured before running Optimize, with Play Store active. Optimize disabled 10 extra Google apps on <code>Pixel_6</code> (Photos, Gmail, Digital Wellbeing, Messages, YT Music, Maps, Docs, YouTube, System Intelligence, Private Compute).</p>
+            </div>
+          </details>
+
+          <nav class="page-pager" aria-label="Pagination">
+            <a href="quickstart.html" class="pager-link"><span class="pager-dir">&larr; Previous</span><span class="pager-title">Quickstart</span></a>
+            <a href="mcp.html" class="pager-link is-next"><span class="pager-dir">Next &rarr;</span><span class="pager-title">MCP setup</span></a>
+          </nav>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span>Andromeda v0.1.0 &middot; Your Android, a little lighter.</span>
+      <div class="footer-links">
+        <a href="index.html">Home</a>
+        <a href="index.html#install">Install</a>
+        <a href="credits.html">Credits</a>
+        <a href="https://github.com/Geervan/Andromeda/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">Download v0.1.0</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="site.js"></script>
+</body>
+</html>
