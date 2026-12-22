@@ -22,12 +22,34 @@ export interface WorkspacePathsInfo {
   is_bundled_mcp?: boolean;
 }
 
+export interface DownloadProgressInfo {
+  label: string;
+  stage: string;
+  downloaded_bytes: number;
+  total_bytes: number | null;
+  percent: number | null;
+}
+
+export function formatDownloadProgress(p: DownloadProgressInfo): string {
+  const dlMb = (p.downloaded_bytes / (1024 * 1024)).toFixed(0);
+  if (p.stage === "extracting") {
+    return `Extracting ${p.label}...`;
+  }
+  if (p.total_bytes && p.total_bytes > 0) {
+    const totalMb = (p.total_bytes / (1024 * 1024)).toFixed(0);
+    const pct = p.percent ?? Math.min(100, Math.round((p.downloaded_bytes * 100) / p.total_bytes));
+    return `${p.label}: ${dlMb} / ${totalMb} MB (${pct}%)`;
+  }
+  return `${p.label}: ${dlMb} MB...`;
+}
+
 export interface AndromedaConfigView {
   paths: {
     data_dir: string;
     sdk_dir: string;
     adb_path: string;
     avd_dir: string | null;
+    extra_avd_dirs?: string[];
     tmp_dir: string | null;
     logs_dir: string | null;
   };
@@ -111,6 +133,7 @@ export const desktopApi = {
     data_dir?: string;
     sdk_dir?: string;
     adb_path?: string;
+    extra_avd_dirs?: string[];
     min_host_free_ram_mb?: number;
     idle_freeze_seconds?: number;
     allow_raw_adb?: boolean;

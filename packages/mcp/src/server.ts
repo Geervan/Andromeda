@@ -114,7 +114,7 @@ export function createAndromedaMcpServer(getClient: ClientProvider): McpServer {
     "list_profiles",
     {
       description:
-        "List built-in Andromeda device profiles (lean-a14, lean-a15, pixel-a15) with API level, flavor, RAM, and CPU defaults.",
+        "List built-in Andromeda device profiles (lean-a16, lean-a15, pixel-a15) with API level, flavor, RAM, and CPU defaults.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -352,15 +352,15 @@ export function createAndromedaMcpServer(getClient: ClientProvider): McpServer {
     "create_device",
     {
       description:
-        "Create a new Andromeda AVD using a built-in profile (lean-a14, lean-a15, pixel-a15) or custom overrides.",
+        "Create a new Andromeda AVD using a built-in profile (lean-a16, lean-a15, pixel-a15) or custom overrides.",
       inputSchema: {
         name: z.string().min(1).describe("New AVD name"),
         profile: z
-          .enum(["lean-a14", "lean-a15", "pixel-a15"])
+          .enum(["lean-a16", "lean-a15", "pixel-a15"])
           .optional()
           .describe("Built-in profile preset"),
         model: z.string().optional().describe("Device hardware model (e.g. pixel_9)"),
-        api_level: z.number().int().optional().describe("Android API level (e.g. 34 or 35)"),
+        api_level: z.number().int().optional().describe("Android API level (e.g. 34, 35, or 36)"),
         flavor: z
           .enum(["default", "google_apis", "google_apis_playstore"])
           .optional()

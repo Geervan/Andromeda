@@ -61,13 +61,12 @@ impl AvdRuntime {
     }
 
     pub fn avd_home_for(&self, name: &str) -> PathBuf {
-        for root in self.config.all_avd_roots() {
-            if root.join(format!("{name}.ini")).exists() || root.join(format!("{name}.avd")).exists()
-            {
-                return root;
-            }
-        }
-        self.config.avd_dir()
+        self.config
+            .discover_avd_entries()
+            .into_iter()
+            .find(|e| e.name == name)
+            .map(|e| e.avd_home)
+            .unwrap_or_else(|| self.config.avd_dir())
     }
 
     pub fn is_external_avd(&self, name: &str) -> bool {
@@ -75,21 +74,21 @@ impl AvdRuntime {
     }
 
     pub fn avd_subdir(&self, name: &str) -> PathBuf {
-        let home = self.avd_home_for(name);
-        let ini_path = home.join(format!("{name}.ini"));
-        if let Ok(raw) = fs::read_to_string(&ini_path) {
-            if let Some(p) = raw.lines().find_map(|l| l.strip_prefix("path=")) {
-                let candidate = PathBuf::from(p.trim());
-                if candidate.exists() {
-                    return candidate;
-                }
-            }
-        }
-        home.join(format!("{name}.avd"))
+        self.config
+            .discover_avd_entries()
+            .into_iter()
+            .find(|e| e.name == name)
+            .map(|e| e.avd_dir)
+            .unwrap_or_else(|| self.config.avd_dir().join(format!("{name}.avd")))
     }
 
     fn avd_root_ini(&self, name: &str) -> PathBuf {
-        self.avd_home_for(name).join(format!("{name}.ini"))
+        self.config
+            .discover_avd_entries()
+            .into_iter()
+            .find(|e| e.name == name)
+            .map(|e| e.ini_path)
+            .unwrap_or_else(|| self.config.avd_dir().join(format!("{name}.ini")))
     }
 
     fn apply_env(&self, cmd: &mut Command) {
@@ -291,15 +290,38 @@ impl AvdRuntime {
         crate::provision::install_base_sdk(&self.config)
     }
 
+    pub fn bootstrap_sdk_with_progress(
+        &self,
+        on_progress: &mut dyn FnMut(crate::provision::DownloadProgress<'_>),
+    ) -> Result<crate::provision::BootstrapReport> {
+        crate::provision::install_base_sdk_with_progress(&self.config, on_progress)
+    }
+
     pub fn install_system_image(&self, api_level: u32, flavor: &str) -> Result<String> {
-        let sdkmanager = self.config.sdkmanager_bin();
-        if !sdkmanager.exists() {
-            return crate::provision::install_system_image(
+        self.install_system_image_with_progress(api_level, flavor, &mut |_| {})
+    }
+
+    pub fn install_system_image_with_progress(
+        &self,
+        api_level: u32,
+        flavor: &str,
+        on_progress: &mut dyn FnMut(crate::provision::DownloadProgress<'_>),
+    ) -> Result<String> {
+        if matches!(flavor, "default" | "google_apis_playstore" | "google_apis") {
+            return crate::provision::install_system_image_with_progress(
                 &self.config,
                 api_level,
                 flavor,
                 Self::host_abi(),
+                on_progress,
             );
+        }
+        let sdkmanager = self.config.sdkmanager_bin();
+        if !sdkmanager.exists() {
+            return Err(AndromedaError::SdkNotFound(format!(
+                "sdkmanager not found at {} for custom flavor '{flavor}'.",
+                sdkmanager.display()
+            )));
         }
         let pkg = Self::system_image_package(api_level, flavor);
         let mut cmd = if cfg!(windows) {
@@ -407,52 +429,32 @@ impl RuntimeAdapter for AvdRuntime {
     }
 
     fn list_devices(&self) -> Result<Vec<DeviceInfo>> {
-        let mut seen = BTreeSet::new();
         let mut devices = Vec::new();
-        for avd_root in self.config.all_avd_roots() {
-            let Ok(entries) = fs::read_dir(&avd_root) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if !path.is_dir() {
-                    continue;
-                }
-                let Some(folder) = path.file_name().and_then(|s| s.to_str()) else {
-                    continue;
-                };
-                let Some(name) = folder.strip_suffix(".avd") else {
-                    continue;
-                };
-                if !seen.insert(name.to_string()) {
-                    continue;
-                }
-                let cfg = self.read_avd_config_ini(name).ok();
-                let device_model = cfg
-                    .as_ref()
-                    .and_then(|m| m.get("hw.device.name").cloned());
-                let ram_mb = cfg
-                    .as_ref()
-                    .and_then(|m| m.get("hw.ramSize"))
-                    .and_then(|s| parse_ram_mb(s));
-                let api_level = fs::read_to_string(self.avd_root_ini(name))
-                    .ok()
-                    .and_then(|ini| {
-                        ini.lines()
-                            .find_map(|l| l.strip_prefix("target=android-"))
-                            .and_then(|n| n.trim().parse::<u32>().ok())
-                    });
-                devices.push(DeviceInfo {
-                    name: name.to_string(),
-                    path: path.clone(),
-                    api_level,
-                    device_model,
-                    ram_mb,
-                    disk_bytes: dir_size_bytes(&path),
+        for entry in self.config.discover_avd_entries() {
+            let cfg = self.read_avd_config_ini(&entry.name).ok();
+            let device_model = cfg
+                .as_ref()
+                .and_then(|m| m.get("hw.device.name").cloned());
+            let ram_mb = cfg
+                .as_ref()
+                .and_then(|m| m.get("hw.ramSize"))
+                .and_then(|s| parse_ram_mb(s));
+            let api_level = fs::read_to_string(&entry.ini_path)
+                .ok()
+                .and_then(|ini| {
+                    ini.lines()
+                        .find_map(|l| l.strip_prefix("target=android-"))
+                        .and_then(|n| n.trim().parse::<u32>().ok())
                 });
-            }
+            devices.push(DeviceInfo {
+                name: entry.name,
+                disk_bytes: dir_size_bytes(&entry.avd_dir),
+                path: entry.avd_dir,
+                api_level,
+                device_model,
+                ram_mb,
+            });
         }
-        devices.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(devices)
     }
 
@@ -756,17 +758,20 @@ fn ensure_visible_window_position(avd_dir: &Path) -> Result<()> {
             match key {
                 "window.x" => {
                     has_x = true;
-                    let x = val.parse::<i32>().unwrap_or(80).clamp(40, 800);
+                    let x = val.parse::<i32>().unwrap_or(120).clamp(40, 800);
                     lines.push(format!("window.x = {x}"));
                 }
                 "window.y" => {
                     has_y = true;
-                    let y = val.parse::<i32>().unwrap_or(40).clamp(40, 400);
+                    let y = val.parse::<i32>().unwrap_or(60).clamp(40, 240);
                     lines.push(format!("window.y = {y}"));
                 }
                 "window.scale" => {
                     has_scale = true;
-                    lines.push(format!("window.scale = {val}"));
+                    let parsed = val.parse::<f64>().unwrap_or(-1.0);
+                    // Avoid Emulator's `-1.0` auto-fit, which overflows 125%/150% DPI laptop screens off the top edge.
+                    let safe_scale = if parsed <= 0.0 { "0.280000" } else { val };
+                    lines.push(format!("window.scale = {safe_scale}"));
                 }
                 _ => lines.push(line.to_string()),
             }
@@ -776,13 +781,13 @@ fn ensure_visible_window_position(avd_dir: &Path) -> Result<()> {
     }
 
     if !has_x {
-        lines.push("window.x = 80".to_string());
+        lines.push("window.x = 120".to_string());
     }
     if !has_y {
-        lines.push("window.y = 40".to_string());
+        lines.push("window.y = 60".to_string());
     }
     if !has_scale {
-        lines.push("window.scale = -1.000000".to_string());
+        lines.push("window.scale = 0.280000".to_string());
     }
 
     fs::write(ini_path, format!("{}\n", lines.join("\n")))?;

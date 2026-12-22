@@ -19,24 +19,40 @@ export interface ShelfModelSpec {
 
 export const SHELF_MODELS: ShelfModelSpec[] = [
   {
-    id: "lean-a15",
+    id: "lean-a16",
     num: "01",
-    title: "Lean A15",
-    tagline: "Fast Android 15 · Pure AOSP",
-    useCase: "Daily Kotlin, Compose, Flutter & RN dev — fastest wake, lowest RAM.",
-    shortSpec: "API 35 · 1.0 GB RAM · 3.8s",
-    targetAvdName: "andromeda_lean_a15",
-    apiLevel: 35,
+    title: "Lean A16",
+    tagline: "Fast Android 16 · Pure AOSP",
+    useCase: "Latest Android 16 (API 36) Kotlin, Compose, Flutter & RN dev — lean & bloat-free.",
+    shortSpec: "API 36 · 1.5 GB RAM · Pure AOSP",
+    targetAvdName: "andromeda_lean_a16",
+    apiLevel: 36,
     flavor: "default",
     accent: "#B8F056",
     ink: "#111608",
+    hasPlayStore: false,
+    recommended: true,
+    osLabel: "AOSP 16",
+  },
+  {
+    id: "lean-a15",
+    num: "02",
+    title: "Lean A15",
+    tagline: "Fast Android 15 · Pure AOSP",
+    useCase: "Proven Android 15 (API 35) compatibility — lowest RAM & 3.8s Quickboot wake.",
+    shortSpec: "API 35 · 1.5 GB RAM · 3.8s",
+    targetAvdName: "andromeda_lean_a15",
+    apiLevel: 35,
+    flavor: "default",
+    accent: "#C5A3FA",
+    ink: "#130D1E",
     hasPlayStore: false,
     recommended: true,
     osLabel: "AOSP 15",
   },
   {
     id: "pixel-a15",
-    num: "02",
+    num: "03",
     title: "Pixel A15",
     tagline: "Pixel UI + Google Play",
     useCase: "Google Sign-In, Maps, Firebase, Push & Play Store testing.",
@@ -48,21 +64,6 @@ export const SHELF_MODELS: ShelfModelSpec[] = [
     ink: "#171206",
     hasPlayStore: true,
     osLabel: "PIXEL 15",
-  },
-  {
-    id: "lean-a14",
-    num: "03",
-    title: "Lean A14",
-    tagline: "Android 14 · Lightweight",
-    useCase: "Android 14 (API 34) compatibility & legacy OS behavior checks.",
-    shortSpec: "API 34 · 1.4 GB RAM · 4.7s",
-    targetAvdName: "andromeda_lean_a14",
-    apiLevel: 34,
-    flavor: "default",
-    accent: "#C5A3FA",
-    ink: "#130D1E",
-    hasPlayStore: false,
-    osLabel: "AOSP 14",
   },
   {
     id: "custom",
@@ -154,22 +155,22 @@ export function PhoneModelCard({
             >
               <defs>
                 <linearGradient id={`tbg-${gradId}`} x1="0" y1="0" x2="1" y2="1">
-                  {spec.id === "lean-a15" && (
+                  {spec.id === "lean-a16" && (
                     <>
                       <stop offset="0%" stopColor="#1D2E14" />
                       <stop offset="100%" stopColor="#0C110A" />
+                    </>
+                  )}
+                  {spec.id === "lean-a15" && (
+                    <>
+                      <stop offset="0%" stopColor="#231938" />
+                      <stop offset="100%" stopColor="#0D0A14" />
                     </>
                   )}
                   {spec.id === "pixel-a15" && (
                     <>
                       <stop offset="0%" stopColor="#2F230D" />
                       <stop offset="100%" stopColor="#100D08" />
-                    </>
-                  )}
-                  {spec.id === "lean-a14" && (
-                    <>
-                      <stop offset="0%" stopColor="#231938" />
-                      <stop offset="100%" stopColor="#0D0A14" />
                     </>
                   )}
                   {isPinned && (
@@ -188,22 +189,22 @@ export function PhoneModelCard({
               </defs>
 
               <rect width="150" height="280" fill={`url(#tbg-${gradId})`} />
-              {spec.id === "lean-a15" && (
+              {spec.id === "lean-a16" && (
                 <>
                   <path d="M-10 185 C40 135, 105 220, 165 155 L165 290 L-10 290 Z" fill="#B8F056" opacity="0.22" />
                   <circle cx="110" cy="66" r="44" fill="#B8F056" opacity="0.12" />
+                </>
+              )}
+              {spec.id === "lean-a15" && (
+                <>
+                  <path d="M-10 175 C45 215, 100 135, 165 182 L165 290 L-10 290 Z" fill="#C5A3FA" opacity="0.24" />
+                  <circle cx="105" cy="88" r="38" fill="#A78BFA" opacity="0.15" />
                 </>
               )}
               {spec.id === "pixel-a15" && (
                 <>
                   <path d="M-10 165 Q55 110 165 170 L165 290 L-10 290 Z" fill="#F7C948" opacity="0.22" />
                   <circle cx="42" cy="82" r="40" fill="#F59E0B" opacity="0.16" />
-                </>
-              )}
-              {spec.id === "lean-a14" && (
-                <>
-                  <path d="M-10 175 C45 215, 100 135, 165 182 L165 290 L-10 290 Z" fill="#C5A3FA" opacity="0.24" />
-                  <circle cx="105" cy="88" r="38" fill="#A78BFA" opacity="0.15" />
                 </>
               )}
               {isPinned && (
@@ -244,9 +245,9 @@ export function PhoneModelCard({
                   <div className="tilt-clock">
                     <span>
                       {isPinned
-                        ? String((device?.api_level ?? 35) - 20)
-                        : spec.id === "lean-a14"
-                          ? "14"
+                        ? String((device?.api_level ?? 36) - 20)
+                        : spec.id === "lean-a16"
+                          ? "16"
                           : "15"}
                     </span>
                     <span className="accent-num">00</span>

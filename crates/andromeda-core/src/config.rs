@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -21,8 +22,18 @@ pub struct PathsConfig {
     pub sdk_dir: PathBuf,
     pub adb_path: PathBuf,
     pub avd_dir: Option<PathBuf>,
+    #[serde(default)]
+    pub extra_avd_dirs: Vec<PathBuf>,
     pub tmp_dir: Option<PathBuf>,
     pub logs_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DiscoveredAvd {
+    pub name: String,
+    pub avd_home: PathBuf,
+    pub avd_dir: PathBuf,
+    pub ini_path: PathBuf,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -76,6 +87,7 @@ impl Default for PathsConfig {
             sdk_dir,
             adb_path,
             avd_dir: None,
+            extra_avd_dirs: Vec::new(),
             tmp_dir: None,
             logs_dir: None,
         }
@@ -96,9 +108,9 @@ impl Default for HostGuardrailsConfig {
 impl Default for DefaultsConfig {
     fn default() -> Self {
         Self {
-            profile: "lean-aosp".to_string(),
+            profile: "lean-a16".to_string(),
             device_model: "pixel_9".to_string(),
-            api_level: 34,
+            api_level: 36,
             flavor: "default".to_string(),
             gpu_mode: "auto".to_string(),
             headless: true,
@@ -215,14 +227,96 @@ impl AndromedaConfig {
     }
 
     pub fn all_avd_roots(&self) -> Vec<PathBuf> {
-        let primary = self.avd_dir();
-        let mut roots = vec![primary.clone()];
-        if let Some(studio) = studio_avd_dir() {
-            if studio.exists() && studio != primary {
-                roots.push(studio);
+        let mut seen = HashSet::new();
+        let mut roots = Vec::new();
+        let mut push_if_new = |p: PathBuf, require_exists: bool| {
+            if require_exists && !p.exists() {
+                return;
+            }
+            let key = p.to_string_lossy().to_ascii_lowercase();
+            if seen.insert(key) {
+                roots.push(p);
+            }
+        };
+
+        push_if_new(self.avd_dir(), false);
+        for extra in &self.paths.extra_avd_dirs {
+            push_if_new(extra.clone(), true);
+        }
+        if let Ok(avd_home) = std::env::var("ANDROID_AVD_HOME") {
+            let t = avd_home.trim();
+            if !t.is_empty() {
+                push_if_new(PathBuf::from(t), true);
             }
         }
+        if let Ok(user_home) = std::env::var("ANDROID_USER_HOME") {
+            let t = user_home.trim();
+            if !t.is_empty() {
+                push_if_new(PathBuf::from(t).join("avd"), true);
+            }
+        }
+        if let Some(studio) = studio_avd_dir() {
+            push_if_new(studio, true);
+        }
         roots
+    }
+
+    pub fn discover_avd_entries(&self) -> Vec<DiscoveredAvd> {
+        let mut seen = HashSet::new();
+        let mut found = Vec::new();
+
+        for root in self.all_avd_roots() {
+            let Ok(entries) = fs::read_dir(&root) else {
+                continue;
+            };
+            let mut dirs_in_root = Vec::new();
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("ini") {
+                    let Some(name) = path.file_stem().and_then(|s| s.to_str()) else {
+                        continue;
+                    };
+                    let avd_dir = fs::read_to_string(&path)
+                        .ok()
+                        .and_then(|raw| {
+                            raw.lines()
+                                .find_map(|l| l.strip_prefix("path="))
+                                .map(|p| PathBuf::from(p.trim()))
+                        })
+                        .filter(|p| p.is_dir())
+                        .unwrap_or_else(|| root.join(format!("{name}.avd")));
+                    if avd_dir.is_dir() && seen.insert(name.to_string()) {
+                        found.push(DiscoveredAvd {
+                            name: name.to_string(),
+                            avd_home: root.clone(),
+                            avd_dir,
+                            ini_path: path,
+                        });
+                    }
+                } else if path.is_dir() {
+                    dirs_in_root.push(path);
+                }
+            }
+            for path in dirs_in_root {
+                let Some(folder) = path.file_name().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                let Some(name) = folder.strip_suffix(".avd") else {
+                    continue;
+                };
+                if seen.insert(name.to_string()) {
+                    found.push(DiscoveredAvd {
+                        name: name.to_string(),
+                        avd_home: root.clone(),
+                        ini_path: root.join(format!("{name}.ini")),
+                        avd_dir: path,
+                    });
+                }
+            }
+        }
+
+        found.sort_by(|a, b| a.name.cmp(&b.name));
+        found
     }
 
     pub fn optimized_state_path(&self) -> PathBuf {
@@ -415,11 +509,11 @@ pub struct DeviceProfilePreset {
 
 pub const DEVICE_PROFILES: &[DeviceProfilePreset] = &[
     DeviceProfilePreset {
-        id: "lean-a14",
-        label: "Lean Android 14",
-        description: "Pure AOSP Android 14 without Google bloat; lowest RAM/CPU for Kotlin, Compose, Flutter, RN, WebView.",
+        id: "lean-a16",
+        label: "Lean Android 16",
+        description: "Pure AOSP Android 16 without Google bloat; latest API 36 with minimal RAM/CPU overhead.",
         device_model: "pixel_9",
-        api_level: 34,
+        api_level: 36,
         flavor: "default",
         ram_mb: 1536,
         cores: 4,
@@ -429,7 +523,7 @@ pub const DEVICE_PROFILES: &[DeviceProfilePreset] = &[
     DeviceProfilePreset {
         id: "lean-a15",
         label: "Lean Android 15",
-        description: "Pure AOSP Android 15 without Google bloat; modern API 35 compatibility with minimal overhead.",
+        description: "Pure AOSP Android 15 without Google bloat; proven API 35 compatibility with minimal overhead.",
         device_model: "pixel_9",
         api_level: 35,
         flavor: "default",
@@ -610,7 +704,7 @@ mod tests {
 
     #[test]
     fn resolves_all_three_built_in_profiles() {
-        assert_eq!(find_profile("lean-a14").unwrap().api_level, 34);
+        assert_eq!(find_profile("lean-a16").unwrap().api_level, 36);
         assert_eq!(find_profile("lean-a15").unwrap().api_level, 35);
         let pixel = find_profile("pixel-a15").unwrap();
         assert_eq!(pixel.flavor, "google_apis_playstore");
@@ -646,6 +740,36 @@ mod tests {
         cfg.host_guardrails.max_device_ram_mb = 256;
         let err = cfg.validate().unwrap_err();
         assert!(err.to_string().contains("512 MB"));
+    }
+
+    #[test]
+    fn discovers_cross_drive_split_ini_and_extra_avd_dirs() {
+        let base = std::env::temp_dir().join(format!("andromeda-xdrive-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let primary_avd = base.join("primary_avd");
+        let extra_ini_dir = base.join("studio_ini_root");
+        let moved_avd_target = base.join("other_drive").join("MovedPixel.avd");
+        fs::create_dir_all(&primary_avd).unwrap();
+        fs::create_dir_all(&extra_ini_dir).unwrap();
+        fs::create_dir_all(&moved_avd_target).unwrap();
+
+        fs::write(
+            extra_ini_dir.join("MovedPixel.ini"),
+            format!("target=android-35\npath={}\n", moved_avd_target.display()),
+        )
+        .unwrap();
+
+        let mut cfg = AndromedaConfig::default();
+        cfg.paths.data_dir = base.join("data");
+        cfg.paths.avd_dir = Some(primary_avd);
+        cfg.paths.extra_avd_dirs = vec![extra_ini_dir.clone()];
+
+        let found = cfg.discover_avd_entries();
+        let entry = found.iter().find(|e| e.name == "MovedPixel").expect("MovedPixel found");
+        assert_eq!(entry.avd_home, extra_ini_dir);
+        assert_eq!(entry.avd_dir, moved_avd_target);
+
+        let _ = fs::remove_dir_all(&base);
     }
 }
 

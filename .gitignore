@@ -8,6 +8,7 @@ dist/
 **/dist/
 tests/fixtures/*/dist/
 /release-bundle/
+/Andromeda-*.zip
 
 # Local data, SDKs, AVDs & logs (never commit runtime images or device state)
 .andromeda/

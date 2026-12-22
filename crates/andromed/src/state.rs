@@ -10,7 +10,7 @@ use andromeda_core::audit::{CapabilityTier, SecurityPolicy};
 use andromeda_core::config::{find_profile, AndromedaConfig, DEVICE_PROFILES};
 use andromeda_core::error::{AndromedaError, Result};
 use andromeda_core::ipc::{DaemonEvent, IPC_PROTOCOL_VERSION, RpcRequest, RpcResponse};
-use andromeda_core::resources::{collect_runtime_metrics, host_memory};
+use andromeda_core::resources::{collect_runtime_metrics, host_memory, sample_emulator_processes};
 use andromeda_core::runtime::avd::AvdRuntime;
 use andromeda_core::runtime::{DeviceSpec, RunningDevice, RuntimeAdapter, StartOptions};
 use andromeda_core::storage::{clean_tmp, inspect_storage, prune_snapshots};
@@ -162,6 +162,15 @@ impl DaemonState {
             }
         }
         let cfg = self.cfg();
+        if !exited_names.is_empty() {
+            // Wait briefly for qemu-system-x86_64.exe to flush and unlock ram.img after emulator.exe exits.
+            for _ in 0..16 {
+                if sample_emulator_processes().map(|p| p.is_empty()).unwrap_or(true) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
         for name in exited_names {
             // Closing from the taskbar/window X should never accumulate 1.5-2 GB snapshots.
             let _ = prune_snapshots(&cfg, Some(&name));
@@ -285,7 +294,20 @@ impl DaemonState {
             "install_profile_image" => {
                 let api_level = req_u32(&params, "api_level")?;
                 let flavor = req_str(&params, "flavor")?;
-                let installed = rt.install_system_image(api_level, &flavor)?;
+                let target = format!("android-{api_level}");
+                let installed = rt.install_system_image_with_progress(api_level, &flavor, &mut |p| {
+                    self.emit_event(
+                        "download_progress",
+                        Some(&target),
+                        json!({
+                            "label": p.label,
+                            "stage": p.stage,
+                            "downloaded_bytes": p.downloaded_bytes,
+                            "total_bytes": p.total_bytes,
+                            "percent": p.percent(),
+                        }),
+                    );
+                })?;
                 Ok(json!({ "installed": installed }))
             }
             "list_profiles" => Ok(json!(DEVICE_PROFILES)),
@@ -638,6 +660,15 @@ impl DaemonState {
         if let Some(v) = params.get("adb_path").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
             next.paths.adb_path = PathBuf::from(v.trim());
         }
+        if let Some(arr) = params.get("extra_avd_dirs").and_then(|v| v.as_array()) {
+            next.paths.extra_avd_dirs = arr
+                .iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .collect();
+        }
         if let Some(v) = params.get("min_host_free_ram_mb").and_then(|v| v.as_u64()) {
             next.host_guardrails.min_host_free_ram_mb = v;
         }
@@ -676,7 +707,19 @@ impl DaemonState {
     fn bootstrap_sdk(&self) -> Result<Value> {
         let mut next = self.cfg();
         let rt = self.rt();
-        let report = rt.bootstrap_sdk()?;
+        let report = rt.bootstrap_sdk_with_progress(&mut |p| {
+            self.emit_event(
+                "download_progress",
+                Some("sdk"),
+                json!({
+                    "label": p.label,
+                    "stage": p.stage,
+                    "downloaded_bytes": p.downloaded_bytes,
+                    "total_bytes": p.total_bytes,
+                    "percent": p.percent(),
+                }),
+            );
+        })?;
         if report.adb_path != next.paths.adb_path
             && !next.paths.adb_path.exists()
             && report.adb_path.exists()

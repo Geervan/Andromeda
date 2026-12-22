@@ -1,9 +1,13 @@
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::Duration;
 
 use crate::config::AndromedaConfig;
 use crate::error::{AndromedaError, Result};
+use crate::supervisor::hide_console_window;
 
 const REPO_BASE_URL: &str = "https://dl.google.com/android/repository/";
 const REPO_XML_URL: &str = "https://dl.google.com/android/repository/repository2-1.xml";
@@ -35,6 +39,21 @@ pub struct BootstrapReport {
     pub emulator_downloaded: bool,
     pub adb_path: PathBuf,
     pub emulator_path: PathBuf,
+}
+
+#[derive(Debug, Clone)]
+pub struct DownloadProgress<'a> {
+    pub label: &'a str,
+    pub stage: &'a str,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+}
+
+impl DownloadProgress<'_> {
+    pub fn percent(&self) -> Option<u8> {
+        let total = self.total_bytes.filter(|&t| t > 0)?;
+        Some(((self.downloaded_bytes.saturating_mul(100)) / total).min(100) as u8)
+    }
 }
 
 pub fn host_os_tag() -> &'static str {
@@ -183,28 +202,66 @@ fn fetch_text(url: &str) -> Result<String> {
     })
 }
 
-fn download_file(url: &str, dest: &Path, expected_size: Option<u64>) -> Result<()> {
+fn download_file(
+    url: &str,
+    dest: &Path,
+    expected_size: Option<u64>,
+    label: &str,
+    on_progress: &mut dyn FnMut(DownloadProgress<'_>),
+) -> Result<()> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)?;
     }
-    let out = Command::new(curl_bin())
-        .args(["-fsSL", "--retry", "3", "--retry-delay", "2", "-o"])
+    let _ = fs::remove_file(dest);
+
+    let mut cmd = Command::new(curl_bin());
+    hide_console_window(&mut cmd);
+    cmd.args(["-fsSL", "--retry", "3", "--retry-delay", "2", "-o"])
         .arg(dest)
         .arg(url)
-        .output()
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
         .map_err(|e| AndromedaError::SdkNotFound(format!("Failed running curl for {url}: {e}")))?;
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        return Err(AndromedaError::SdkNotFound(format!(
-            "Download failed for {url}: {}",
-            stderr.trim()
-        )));
+    let mut stderr_pipe = child.stderr.take();
+
+    loop {
+        if let Some(status) = child.try_wait()? {
+            if !status.success() {
+                let mut err_buf = String::new();
+                if let Some(mut s) = stderr_pipe.take() {
+                    let _ = s.read_to_string(&mut err_buf);
+                }
+                return Err(AndromedaError::SdkNotFound(format!(
+                    "Download failed for {url}: {}",
+                    err_buf.trim()
+                )));
+            }
+            break;
+        }
+        let downloaded = fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
+        on_progress(DownloadProgress {
+            label,
+            stage: "downloading",
+            downloaded_bytes: downloaded,
+            total_bytes: expected_size,
+        });
+        thread::sleep(Duration::from_millis(250));
     }
+
+    let final_len = fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
+    on_progress(DownloadProgress {
+        label,
+        stage: "downloading",
+        downloaded_bytes: final_len,
+        total_bytes: expected_size,
+    });
     if let Some(expected) = expected_size {
-        let actual = fs::metadata(dest)?.len();
-        if actual != expected {
+        if final_len != expected {
             return Err(AndromedaError::SdkNotFound(format!(
-                "Downloaded archive size mismatch for {url}: expected {expected} bytes, got {actual} bytes"
+                "Downloaded archive size mismatch for {url}: expected {expected} bytes, got {final_len} bytes"
             )));
         }
     }
@@ -274,9 +331,21 @@ fn extract_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
     }
 }
 
-fn download_and_extract(archive: &RemoteArchive, tmp_zip: &Path, dest_dir: &Path) -> Result<()> {
+fn download_and_extract(
+    archive: &RemoteArchive,
+    tmp_zip: &Path,
+    dest_dir: &Path,
+    label: &str,
+    on_progress: &mut dyn FnMut(DownloadProgress<'_>),
+) -> Result<()> {
     let res = (|| {
-        download_file(&archive.url, tmp_zip, archive.size_bytes)?;
+        download_file(&archive.url, tmp_zip, archive.size_bytes, label, on_progress)?;
+        on_progress(DownloadProgress {
+            label,
+            stage: "extracting",
+            downloaded_bytes: archive.size_bytes.unwrap_or(0),
+            total_bytes: archive.size_bytes,
+        });
         extract_zip(tmp_zip, dest_dir)
     })();
     let _ = fs::remove_file(tmp_zip);
@@ -286,6 +355,13 @@ fn download_and_extract(archive: &RemoteArchive, tmp_zip: &Path, dest_dir: &Path
 /// Ensures `platform-tools` (`adb`) and `emulator` are installed directly into `config.paths.sdk_dir`
 /// from Google's official SDK repository XML without requiring Java or Android Studio.
 pub fn install_base_sdk(config: &AndromedaConfig) -> Result<BootstrapReport> {
+    install_base_sdk_with_progress(config, &mut |_| {})
+}
+
+pub fn install_base_sdk_with_progress(
+    config: &AndromedaConfig,
+    on_progress: &mut dyn FnMut(DownloadProgress<'_>),
+) -> Result<BootstrapReport> {
     config.ensure_data_dirs()?;
     fs::create_dir_all(&config.paths.sdk_dir)?;
 
@@ -304,7 +380,7 @@ pub fn install_base_sdk(config: &AndromedaConfig) -> Result<BootstrapReport> {
         if need_pt {
             let arch = find_remote_archive(&xml, REPO_BASE_URL, "platform-tools", os_tag)?;
             let tmp_zip = config.tmp_dir().join("andromeda-platform-tools.zip");
-            download_and_extract(&arch, &tmp_zip, &config.paths.sdk_dir)?;
+            download_and_extract(&arch, &tmp_zip, &config.paths.sdk_dir, "Platform-Tools (ADB)", on_progress)?;
             if !sdk_adb.exists() {
                 return Err(AndromedaError::SdkNotFound(format!(
                     "Extracted platform-tools but '{}' was not found",
@@ -317,7 +393,7 @@ pub fn install_base_sdk(config: &AndromedaConfig) -> Result<BootstrapReport> {
         if need_emu {
             let arch = find_remote_archive(&xml, REPO_BASE_URL, "emulator", os_tag)?;
             let tmp_zip = config.tmp_dir().join("andromeda-emulator.zip");
-            download_and_extract(&arch, &tmp_zip, &config.paths.sdk_dir)?;
+            download_and_extract(&arch, &tmp_zip, &config.paths.sdk_dir, "Android Emulator", on_progress)?;
             if !config.emulator_exe().exists() {
                 return Err(AndromedaError::SdkNotFound(format!(
                     "Extracted emulator but '{}' was not found",
@@ -361,6 +437,16 @@ pub fn install_system_image(
     flavor: &str,
     abi: &str,
 ) -> Result<String> {
+    install_system_image_with_progress(config, api_level, flavor, abi, &mut |_| {})
+}
+
+pub fn install_system_image_with_progress(
+    config: &AndromedaConfig,
+    api_level: u32,
+    flavor: &str,
+    abi: &str,
+    on_progress: &mut dyn FnMut(DownloadProgress<'_>),
+) -> Result<String> {
     config.ensure_data_dirs()?;
     let (xml_url, base_url) = sysimg_repo_for_flavor(flavor)?;
     let pkg = format!("system-images;android-{api_level};{flavor};{abi}");
@@ -381,8 +467,9 @@ pub fn install_system_image(
     let tmp_zip = config
         .tmp_dir()
         .join(format!("andromeda-sysimg-{api_level}-{flavor}-{abi}.zip"));
+    let label = format!("Android {api_level} Image");
 
-    download_and_extract(&archive, &tmp_zip, &flavor_dir)?;
+    download_and_extract(&archive, &tmp_zip, &flavor_dir, &label, on_progress)?;
 
     // Google's official system image archives place files under `<abi>/`, e.g. `x86_64/system.img`.
     // Guard against archives without a top-level `<abi>/` folder just in case.

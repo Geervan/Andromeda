@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { type DownloadProgressInfo, formatDownloadProgress } from "../api";
 import type { ShelfModelSpec } from "./PhoneModelCard";
 import { formatRamMb, formatStorageBytes } from "../utils/format";
 
@@ -35,6 +36,7 @@ interface ActionDockProps {
   imageInstalled: boolean;
   sdkReady: boolean;
   sdkmanagerFound: boolean;
+  downloadProgress: DownloadProgressInfo | null;
   onInstallImage: (apiLevel: number, flavor: string) => void;
   lowHostRamWarning: string | null;
   onStart: (name: string) => void;
@@ -71,6 +73,7 @@ export function ActionDock({
   imageInstalled,
   sdkReady,
   sdkmanagerFound,
+  downloadProgress,
   onInstallImage,
   lowHostRamWarning,
   onStart,
@@ -133,7 +136,7 @@ export function ActionDock({
         <div className="console-readouts mono">
           <div className="readout-cell">
             <span>API</span>
-            <strong>{activeDevice?.api_level ?? (spec.id === "lean-a14" ? 34 : 35)}</strong>
+            <strong>{activeDevice?.api_level ?? spec.apiLevel}</strong>
           </div>
           <div className="readout-cell">
             <span>GUEST RAM</span>
@@ -168,13 +171,15 @@ export function ActionDock({
                 !sdkReady
                   ? "Install or configure Android SDK first"
                   : sdkmanagerFound
-                    ? "Download Android system image via sdkmanager"
+                    ? "Download Android system image"
                     : "Download Android system image directly from Google SDK repository"
               }
             >
               <Download size={14} />
               {busy === "install-image"
-                ? "Downloading Image..."
+                ? downloadProgress
+                  ? formatDownloadProgress(downloadProgress)
+                  : "Downloading Image..."
                 : `Download Android ${spec.apiLevel} Image`}
             </button>
           )}
@@ -245,7 +250,20 @@ export function ActionDock({
             </>
           )}
 
-          {spec.hasPlayStore && (
+          {busy === "install-image" && downloadProgress && (
+        <div className="dl-progress-wrap">
+          <div className="dl-progress-track">
+            <div
+              className="dl-progress-fill"
+              style={{
+                width: `${downloadProgress.stage === "extracting" ? 100 : (downloadProgress.percent ?? 8)}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {spec.hasPlayStore && (
             <button
               type="button"
               className="btn-subtle"
@@ -377,6 +395,19 @@ export function ActionDock({
         </div>
       </div>
 
+      {busy === "install-image" && downloadProgress && (
+        <div className="dl-progress-wrap">
+          <div className="dl-progress-track">
+            <div
+              className="dl-progress-fill"
+              style={{
+                width: `${downloadProgress.stage === "extracting" ? 100 : (downloadProgress.percent ?? 8)}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {spec.hasPlayStore && (
         <div className="playstore-note">
           Note: Disabling Play Store reduces background CPU bursts; total RAM stays ~2 GB. Pick{" "}
@@ -412,6 +443,7 @@ export function ActionDock({
           <label>
             API
             <select value={apiLevel} onChange={(e) => setApiLevel(Number(e.target.value))}>
+              <option value={36}>36 (Android 16)</option>
               <option value={35}>35 (Android 15)</option>
               <option value={34}>34 (Android 14)</option>
             </select>

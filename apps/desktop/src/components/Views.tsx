@@ -13,7 +13,12 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import type { AndromedaConfigView, WorkspacePathsInfo } from "../api";
+import {
+  type AndromedaConfigView,
+  type DownloadProgressInfo,
+  formatDownloadProgress,
+  type WorkspacePathsInfo,
+} from "../api";
 import { formatRamMb, formatStorageBytes } from "../utils/format";
 
 function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
@@ -189,7 +194,7 @@ export function CliGuideView({
         },
         {
           cmd: "andromeda profiles",
-          desc: "List built-in device models (lean-a14, lean-a15, pixel-a15)",
+          desc: "List built-in device models (lean-a16, lean-a15, pixel-a15)",
         },
         {
           cmd: "andromeda create my_phone --profile lean-a15",
@@ -276,6 +281,7 @@ export function DoctorPathsView({
   config,
   storage,
   busy,
+  downloadProgress,
   onSaveConfig,
   onBootstrapSdk,
   onPruneSnapshots,
@@ -286,10 +292,12 @@ export function DoctorPathsView({
   config: AndromedaConfigView | null;
   storage: StorageReport | null;
   busy: string | null;
+  downloadProgress: DownloadProgressInfo | null;
   onSaveConfig: (params: {
     data_dir: string;
     sdk_dir: string;
     adb_path: string;
+    extra_avd_dirs: string[];
     min_host_free_ram_mb: number;
     idle_freeze_seconds: number;
   }) => void;
@@ -301,6 +309,7 @@ export function DoctorPathsView({
   const [dataDir, setDataDir] = useState(config?.paths.data_dir ?? "");
   const [sdkDir, setSdkDir] = useState(config?.paths.sdk_dir ?? "");
   const [adbPath, setAdbPath] = useState(config?.paths.adb_path ?? "");
+  const [extraAvdDirs, setExtraAvdDirs] = useState((config?.paths.extra_avd_dirs ?? []).join("; "));
   const [minFreeMb, setMinFreeMb] = useState(config?.host_guardrails.min_host_free_ram_mb ?? 1200);
   const [idleSec, setIdleSec] = useState(config?.host_guardrails.idle_freeze_seconds ?? 0);
 
@@ -309,6 +318,7 @@ export function DoctorPathsView({
     setDataDir(config.paths.data_dir);
     setSdkDir(config.paths.sdk_dir);
     setAdbPath(config.paths.adb_path);
+    setExtraAvdDirs((config.paths.extra_avd_dirs ?? []).join("; "));
     setMinFreeMb(config.host_guardrails.min_host_free_ram_mb);
     setIdleSec(config.host_guardrails.idle_freeze_seconds);
   }, [config]);
@@ -365,6 +375,10 @@ export function DoctorPathsView({
               data_dir: dataDir,
               sdk_dir: sdkDir,
               adb_path: adbPath,
+              extra_avd_dirs: extraAvdDirs
+                .split(/[;,]/)
+                .map((s) => s.trim())
+                .filter(Boolean),
               min_host_free_ram_mb: Number(minFreeMb),
               idle_freeze_seconds: Number(idleSec),
             });
@@ -383,6 +397,14 @@ export function DoctorPathsView({
           <label>
             <span>ADB Binary Path</span>
             <input value={adbPath} onChange={(e) => setAdbPath(e.target.value)} required />
+          </label>
+          <label>
+            <span>Extra AVD Folders (Other Drives / Studio)</span>
+            <input
+              value={extraAvdDirs}
+              onChange={(e) => setExtraAvdDirs(e.target.value)}
+              placeholder="Optional: D:\Android\avd; E:\.android\avd"
+            />
           </label>
           <div className="settings-row-2">
             <label>
@@ -414,7 +436,11 @@ export function DoctorPathsView({
                 disabled={busy !== null}
                 onClick={onBootstrapSdk}
               >
-                {busy === "bootstrap-sdk" ? "Installing SDK..." : "Install Android SDK (~350 MB)"}
+                {busy === "bootstrap-sdk"
+                  ? downloadProgress
+                    ? formatDownloadProgress(downloadProgress)
+                    : "Installing SDK..."
+                  : "Install Android SDK (~350 MB)"}
               </button>
             )}
             <button type="submit" className="btn-accent" disabled={busy !== null || !config}>
@@ -422,6 +448,16 @@ export function DoctorPathsView({
               {busy === "save-config" ? "Saving..." : "Save to andromeda.toml"}
             </button>
           </div>
+          {busy === "bootstrap-sdk" && downloadProgress && (
+            <div className="dl-progress-track">
+              <div
+                className="dl-progress-fill"
+                style={{
+                  width: `${downloadProgress.stage === "extracting" ? 100 : (downloadProgress.percent ?? 8)}%`,
+                }}
+              />
+            </div>
+          )}
         </form>
       </div>
 

@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 
@@ -33,29 +32,10 @@ pub struct PruneReport {
 }
 
 fn collect_avd_subdirs(cfg: &AndromedaConfig) -> Vec<(String, PathBuf)> {
-    let mut seen = HashSet::new();
-    let mut found = Vec::new();
-    for avd_root in cfg.all_avd_roots() {
-        let Ok(entries) = fs::read_dir(&avd_root) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let Some(folder) = path.file_name().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            let Some(name) = folder.strip_suffix(".avd") else {
-                continue;
-            };
-            if seen.insert(name.to_string()) {
-                found.push((name.to_string(), path));
-            }
-        }
-    }
-    found
+    cfg.discover_avd_entries()
+        .into_iter()
+        .map(|d| (d.name, d.avd_dir))
+        .collect()
 }
 
 pub fn inspect_storage(cfg: &AndromedaConfig) -> Result<StorageReport> {

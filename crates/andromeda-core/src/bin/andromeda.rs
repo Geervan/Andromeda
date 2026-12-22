@@ -79,7 +79,7 @@ fn print_help() {
          \tandromeda doctor\n\
          \tandromeda profiles\n\
          \tandromeda list\n\
-         \tandromeda create <name> [--profile lean-a14|lean-a15|pixel-a15] [--model pixel_9] [--ram 1536|2048] [--cores 4] [--api 34|35] [--flavor default|google_apis|google_apis_playstore] [--disk 2048]\n\
+         \tandromeda create <name> [--profile lean-a16|lean-a15|pixel-a15] [--model pixel_9] [--ram 1536|2048] [--cores 4] [--api 34|35|36] [--flavor default|google_apis|google_apis_playstore] [--disk 2048]\n\
          \tandromeda delete <name>\n\
          \tandromeda start <name> [--headless] [--snapshot] [--ignore-guardrail]\n\
          \tandromeda optimize <name> [--keep-playstore] [--ignore-guardrail]\n\

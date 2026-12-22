@@ -11,6 +11,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AndromedaConfigView,
   desktopApi,
+  type DownloadProgressInfo,
+  formatDownloadProgress,
   getWorkspacePaths,
   installCliToPath,
   isTauriRuntime,
@@ -31,9 +33,9 @@ type NavTab = "shelf" | "mcp" | "cli" | "doctor";
 
 const PINNED_STORAGE_KEY = "andromeda.pinned_custom_avds.v1";
 const PRESET_AVD_NAMES = new Set([
+  "andromeda_lean_a16",
   "andromeda_lean_a15",
   "andromeda_pixel_a15",
-  "andromeda_lean_a14",
 ]);
 
 function loadPinnedNames(): string[] {
@@ -51,7 +53,7 @@ function loadPinnedNames(): string[] {
 
 export function App() {
   const [tab, setTab] = useState<NavTab>("shelf");
-  const [selectedModelId, setSelectedModelId] = useState<string>("lean-a15");
+  const [selectedModelId, setSelectedModelId] = useState<string>("lean-a16");
   const [selectedCustomName, setSelectedCustomName] = useState<string>("");
   const [pinnedNames, setPinnedNames] = useState<string[]>(() => loadPinnedNames());
   const shelfRef = useRef<HTMLDivElement | null>(null);
@@ -73,6 +75,7 @@ export function App() {
   const [ignoreGuardrail, setIgnoreGuardrail] = useState(false);
   const [playstoreEnabled, setPlaystoreEnabled] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState<DownloadProgressInfo | null>(null);
   const [banner, setBanner] = useState<{ kind: "info" | "error"; text: string } | null>(null);
 
   const shelfCards = useMemo(() => {
@@ -226,7 +229,18 @@ export function App() {
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
-    void subscribeDaemonEvents(() => {
+    void subscribeDaemonEvents((ev) => {
+      if (ev.kind === "download_progress" && ev.payload) {
+        const p = ev.payload as Partial<DownloadProgressInfo>;
+        setDownloadProgress({
+          label: typeof p.label === "string" ? p.label : "Downloading",
+          stage: typeof p.stage === "string" ? p.stage : "downloading",
+          downloaded_bytes: typeof p.downloaded_bytes === "number" ? p.downloaded_bytes : 0,
+          total_bytes: typeof p.total_bytes === "number" ? p.total_bytes : null,
+          percent: typeof p.percent === "number" ? p.percent : null,
+        });
+        return;
+      }
       void refreshCore();
     }).then((fn) => {
       unlisten = fn;
@@ -253,6 +267,7 @@ export function App() {
       }
     } finally {
       setBusy(null);
+      setDownloadProgress(null);
     }
   };
 
@@ -383,11 +398,21 @@ export function App() {
         <main className="main-stage">
           {tab === "shelf" && !sdkReady && (
             <div className="sdk-setup-banner">
-              <div>
+              <div className="sdk-banner-copy">
                 <strong>Android SDK not detected</strong>
                 <span className="mono">
-                  {doctor?.sdk_status?.missing_reason ?? "Install Platform-Tools & Emulator (~350 MB) or point to an existing SDK."}
+                  {busy === "bootstrap-sdk" && downloadProgress
+                    ? formatDownloadProgress(downloadProgress)
+                    : doctor?.sdk_status?.missing_reason ?? "Install Platform-Tools & Emulator (~350 MB) or point to an existing SDK."}
                 </span>
+                {busy === "bootstrap-sdk" && downloadProgress && (
+                  <div className="dl-progress-track">
+                    <div
+                      className="dl-progress-fill"
+                      style={{ width: `${downloadProgress.stage === "extracting" ? 100 : (downloadProgress.percent ?? 8)}%` }}
+                    />
+                  </div>
+                )}
               </div>
               <div className="dock-buttons">
                 <button
@@ -402,7 +427,13 @@ export function App() {
                     )
                   }
                 >
-                  {busy === "bootstrap-sdk" ? "Installing SDK..." : "Install Android SDK (~350 MB)"}
+                  {busy === "bootstrap-sdk"
+                    ? downloadProgress?.stage === "extracting"
+                      ? "Extracting SDK..."
+                      : downloadProgress?.percent !== null && downloadProgress?.percent !== undefined
+                        ? `Installing SDK (${downloadProgress.percent}%)`
+                        : "Installing SDK..."
+                    : "Install Android SDK (~350 MB)"}
                 </button>
                 <button type="button" className="btn-copy" onClick={() => setTab("doctor")}>
                   Storage &amp; Setup
@@ -475,6 +506,7 @@ export function App() {
                 imageInstalled={isProfileImageInstalled(activeSpec)}
                 sdkReady={sdkReady}
                 sdkmanagerFound={sdkmanagerFound}
+                downloadProgress={busy === "install-image" ? downloadProgress : null}
                 onInstallImage={(apiLevel, flavor) =>
                   void runAction(
                     "install-image",
@@ -605,6 +637,7 @@ export function App() {
               config={config}
               storage={storage}
               busy={busy}
+              downloadProgress={busy === "bootstrap-sdk" ? downloadProgress : null}
               onSaveConfig={(params) =>
                 void runAction("save-config", "Saved settings to andromeda.toml", () =>
                   desktopApi.updateConfig(params),
