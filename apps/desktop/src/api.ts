@@ -33,6 +33,23 @@ export interface StorageLocationView {
   is_system_drive: boolean;
 }
 
+export interface UpdateCheckInfo {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  release_url: string;
+  asset_name: string;
+  asset_url: string;
+}
+
+export interface UpdateApplyReport {
+  updated: boolean;
+  previous_version: string;
+  new_version: string;
+  install_dir: string;
+  files_updated: string[];
+}
+
 export interface DownloadProgressInfo {
   label: string;
   stage: string;
@@ -123,6 +140,34 @@ export async function installCliToPath(): Promise<{
     return { dir: "d:\\Andromeda\\release-bundle", added: true, already_present: false };
   }
   return invoke("install_cli_to_path");
+}
+
+export async function getAppVersion(): Promise<string> {
+  if (!isTauriRuntime()) {
+    return "0.1.0";
+  }
+  return invoke<string>("get_app_version");
+}
+
+export async function checkAppUpdate(): Promise<UpdateCheckInfo> {
+  if (!isTauriRuntime()) {
+    return {
+      current_version: "0.1.0",
+      latest_version: "0.1.0",
+      update_available: false,
+      release_url: "",
+      asset_name: "",
+      asset_url: "",
+    };
+  }
+  return invoke<UpdateCheckInfo>("check_app_update");
+}
+
+export async function installAppUpdate(): Promise<UpdateApplyReport> {
+  if (!isTauriRuntime()) {
+    throw new Error("Tauri runtime unavailable in browser preview");
+  }
+  return invoke<UpdateApplyReport>("install_app_update");
 }
 
 export async function subscribeDaemonEvents(

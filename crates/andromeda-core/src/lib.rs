@@ -8,3 +8,4 @@ pub mod resources;
 pub mod runtime;
 pub mod storage;
 pub mod supervisor;
+pub mod update;

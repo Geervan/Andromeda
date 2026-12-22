@@ -117,7 +117,7 @@ export function ActionDock({
               <h2 className="console-title">
                 {isCustomTab ? activeDevice?.name ?? "Custom AVDs" : spec.title}
               </h2>
-              {spec.recommended && <span className="rec-badge mono">RECOMMENDED</span>}
+              {spec.badge && <span className="rec-badge mono">{spec.badge}</span>}
               {activeDevice?.is_external && <span className="rec-badge mono">STUDIO</span>}
               {activeDevice && (
                 <span className={`console-state mono state-${activeDevice.state}`}>
@@ -128,7 +128,7 @@ export function ActionDock({
             </div>
             <p className="console-sub">
               {spec.useCase}
-              {activeDevice ? ` (${activeDevice.name})` : " — not created on disk yet"}
+              {activeDevice ? ` (${activeDevice.name})` : " (not created on disk yet)"}
             </p>
           </div>
         </div>
@@ -388,7 +388,7 @@ export function ActionDock({
           </label>
 
           {lowHostRamWarning && !ignoreGuardrail && !isRunning && (
-            <span className="ram-warn-chip mono" title={`${lowHostRamWarning} — close apps or check Ignore RAM floor`}>
+            <span className="ram-warn-chip mono" title={`${lowHostRamWarning}. Close apps or check Ignore RAM floor.`}>
               {lowHostRamWarning}
             </span>
           )}
@@ -411,7 +411,7 @@ export function ActionDock({
       {spec.hasPlayStore && (
         <div className="playstore-note">
           Note: Disabling Play Store reduces background CPU bursts; total RAM stays ~2 GB. Pick{" "}
-          <strong>Lean A15</strong> if you don&apos;t need Google Play.
+          <strong>Lean A16</strong> (or <strong>Lean A15</strong> on low-RAM hosts) if you don&apos;t need Google Play.
         </div>
       )}
 

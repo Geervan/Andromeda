@@ -1,0 +1,136 @@
+name: Release Andromeda
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: false
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: win-x64
+            os: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            asset: Andromeda-win-x64.zip
+            archive: zip
+          - name: macos-arm64
+            os: macos-latest
+            rust_target: aarch64-apple-darwin
+            asset: Andromeda-macos-arm64.tar.gz
+            archive: tar.gz
+          - name: macos-x64
+            os: macos-latest
+            rust_target: x86_64-apple-darwin
+            asset: Andromeda-macos-x64.tar.gz
+            archive: tar.gz
+          - name: linux-x64
+            os: ubuntu-latest
+            rust_target: x86_64-unknown-linux-gnu
+            asset: Andromeda-linux-x64.tar.gz
+            archive: tar.gz
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux Tauri dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace packages & bundle MCP
+        run: |
+          pnpm -r build
+          pnpm run bundle:mcp
+
+      - name: Build Desktop & Core/Daemon binaries
+        run: |
+          pnpm --filter @andromeda/desktop exec tauri build --no-bundle --target ${{ matrix.rust_target }}
+          cargo build --release --target ${{ matrix.rust_target }} -p andromed -p andromeda-core
+
+      - name: Package Windows bundle
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $targetDir = "target\${{ matrix.rust_target }}\release"
+          Copy-Item "$targetDir\andromeda-desktop.exe","$targetDir\andromed.exe","$targetDir\andromeda.exe" "release-bundle\" -Force
+          Compress-Archive -Path "release-bundle\*" -DestinationPath "${{ matrix.asset }}" -Force
+
+      - name: Package Unix bundle
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          target_dir="target/${{ matrix.rust_target }}/release"
+          cp "$target_dir/andromeda-desktop" "$target_dir/andromed" "$target_dir/andromeda" release-bundle/
+          chmod +x release-bundle/andromeda-desktop release-bundle/andromed release-bundle/andromeda
+          tar -czf "${{ matrix.asset }}" -C release-bundle .
+
+      - name: Upload build asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.asset }}
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build assets
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Resolve release tag
+        id: tag
+        shell: bash
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          files: artifacts/*
+          generate_release_notes: true
+

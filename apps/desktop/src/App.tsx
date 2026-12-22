@@ -10,14 +10,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   type AndromedaConfigView,
+  checkAppUpdate,
   desktopApi,
   type DownloadProgressInfo,
   formatDownloadProgress,
+  getAppVersion,
   getWorkspacePaths,
+  installAppUpdate,
   installCliToPath,
   isTauriRuntime,
   type StorageLocationView,
   subscribeDaemonEvents,
+  type UpdateCheckInfo,
   type WorkspacePathsInfo,
 } from "./api";
 import { ActionDock } from "./components/ActionDock";
@@ -54,7 +58,7 @@ function loadPinnedNames(): string[] {
 
 export function App() {
   const [tab, setTab] = useState<NavTab>("shelf");
-  const [selectedModelId, setSelectedModelId] = useState<string>("lean-a16");
+  const [selectedModelId, setSelectedModelId] = useState<string>("pixel-a15");
   const [selectedCustomName, setSelectedCustomName] = useState<string>("");
   const [pinnedNames, setPinnedNames] = useState<string[]>(() => loadPinnedNames());
   const shelfRef = useRef<HTMLDivElement | null>(null);
@@ -78,6 +82,8 @@ export function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgressInfo | null>(null);
   const [banner, setBanner] = useState<{ kind: "info" | "error"; text: string } | null>(null);
+  const [appVersion, setAppVersion] = useState<string>("0.1.0");
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckInfo | null>(null);
   const [drivePicker, setDrivePicker] = useState<{
     locations: StorageLocationView[];
     selectedId: string;
@@ -227,6 +233,17 @@ export function App() {
   useEffect(() => {
     void refreshAux();
   }, [refreshAux]);
+
+  useEffect(() => {
+    void getAppVersion().then(setAppVersion).catch(() => {});
+    if (isTauriRuntime()) {
+      void checkAppUpdate()
+        .then((info) => {
+          if (info.update_available) setUpdateInfo(info);
+        })
+        .catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     if (!banner || banner.kind !== "info") return;
@@ -407,9 +424,29 @@ export function App() {
           <div className="side-daemon mono">
             <span className={`daemon-dot ${runningCount > 0 ? "live" : ""}`} />
             <span>
-              {isTauriRuntime() ? "daemon" : "preview"} · {runningCount} running
+              {isTauriRuntime() ? "daemon" : "preview"} · {runningCount} live · v{appVersion}
             </span>
           </div>
+
+          {updateInfo?.update_available && (
+            <button
+              type="button"
+              className="side-update-btn mono"
+              disabled={busy !== null}
+              onClick={() =>
+                void runAction(
+                  "self-update",
+                  `Updated to v${updateInfo.latest_version}. Restart Andromeda Desktop to finish applying.`,
+                  async () => {
+                    await installAppUpdate();
+                    setUpdateInfo(null);
+                  },
+                )
+              }
+            >
+              {busy === "self-update" ? "Updating..." : `Update to v${updateInfo.latest_version}`}
+            </button>
+          )}
         </div>
       </aside>
 

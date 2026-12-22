@@ -13,49 +13,17 @@ export interface ShelfModelSpec {
   accent: string;
   ink: string;
   hasPlayStore: boolean;
-  recommended?: boolean;
+  badge?: string;
   osLabel: string;
 }
 
 export const SHELF_MODELS: ShelfModelSpec[] = [
   {
-    id: "lean-a16",
-    num: "01",
-    title: "Lean A16",
-    tagline: "Fast Android 16 · Pure AOSP",
-    useCase: "Latest Android 16 (API 36) Kotlin, Compose, Flutter & RN dev — lean & bloat-free.",
-    shortSpec: "API 36 · 1.5 GB RAM · Pure AOSP",
-    targetAvdName: "andromeda_lean_a16",
-    apiLevel: 36,
-    flavor: "default",
-    accent: "#B8F056",
-    ink: "#111608",
-    hasPlayStore: false,
-    recommended: true,
-    osLabel: "AOSP 16",
-  },
-  {
-    id: "lean-a15",
-    num: "02",
-    title: "Lean A15",
-    tagline: "Fast Android 15 · Pure AOSP",
-    useCase: "Proven Android 15 (API 35) compatibility — lowest RAM & 3.8s Quickboot wake.",
-    shortSpec: "API 35 · 1.5 GB RAM · 3.8s",
-    targetAvdName: "andromeda_lean_a15",
-    apiLevel: 35,
-    flavor: "default",
-    accent: "#C5A3FA",
-    ink: "#130D1E",
-    hasPlayStore: false,
-    recommended: true,
-    osLabel: "AOSP 15",
-  },
-  {
     id: "pixel-a15",
-    num: "03",
+    num: "01",
     title: "Pixel A15",
-    tagline: "Pixel UI + Google Play",
-    useCase: "Google Sign-In, Maps, Firebase, Push & Play Store testing.",
+    tagline: "Pixel UI + Google Play · Tuned",
+    useCase: "Full Google Play, Sign-In, Maps & Firebase, Andromeda-tuned as your everyday go-to.",
     shortSpec: "API 35 · Play · 2.0 GB RAM",
     targetAvdName: "andromeda_pixel_a15",
     apiLevel: 35,
@@ -63,7 +31,40 @@ export const SHELF_MODELS: ShelfModelSpec[] = [
     accent: "#F7C948",
     ink: "#171206",
     hasPlayStore: true,
+    badge: "RECOMMENDED",
     osLabel: "PIXEL 15",
+  },
+  {
+    id: "lean-a16",
+    num: "02",
+    title: "Lean A16",
+    tagline: "Stripped Android 16 · Pure AOSP",
+    useCase: "Stripped Android 16 (API 36). Pure AOSP speed with zero Google bloat for Flutter, RN & Compose.",
+    shortSpec: "API 36 · 1.5 GB RAM · Pure AOSP",
+    targetAvdName: "andromeda_lean_a16",
+    apiLevel: 36,
+    flavor: "default",
+    accent: "#B8F056",
+    ink: "#111608",
+    hasPlayStore: false,
+    badge: "ZERO BLOAT",
+    osLabel: "AOSP 16",
+  },
+  {
+    id: "lean-a15",
+    num: "03",
+    title: "Lean A15",
+    tagline: "Minimal Android 15 · Low-RAM",
+    useCase: "Minimal Android 15 (API 35) fallback for RAM-tight machines, with 3.8s Quickboot wake.",
+    shortSpec: "API 35 · 1.5 GB RAM · 3.8s",
+    targetAvdName: "andromeda_lean_a15",
+    apiLevel: 35,
+    flavor: "default",
+    accent: "#C5A3FA",
+    ink: "#130D1E",
+    hasPlayStore: false,
+    badge: "LOW-SPEC",
+    osLabel: "AOSP 15",
   },
   {
     id: "custom",
@@ -277,7 +278,7 @@ export function PhoneModelCard({
         <div className="label-top">
           <div className="label-title-wrap">
             <span className="label-title">{spec.title}</span>
-            {spec.recommended && <span className="rec-badge mono">RECOMMENDED</span>}
+            {spec.badge && <span className="rec-badge mono">{spec.badge}</span>}
           </div>
           <span className={`label-state mono state-${state}`}>{state}</span>
         </div>

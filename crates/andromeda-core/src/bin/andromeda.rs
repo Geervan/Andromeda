@@ -12,6 +12,7 @@ use andromeda_core::error::Result;
 use andromeda_core::ipc::{default_endpoint, IpcClient};
 use andromeda_core::runtime::avd::AvdRuntime;
 use andromeda_core::runtime::{DeviceSpec, RuntimeAdapter, StartOptions};
+use andromeda_core::update::{apply_self_update, check_for_update, CURRENT_VERSION};
 
 fn main() -> ExitCode {
     if let Err(err) = run() {
@@ -25,6 +26,44 @@ fn run() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
         print_help();
+        return Ok(());
+    }
+    if matches!(args[0].as_str(), "--version" | "-V" | "version") {
+        println!("andromeda v{CURRENT_VERSION}");
+        return Ok(());
+    }
+    if args[0] == "check-update" {
+        let info = check_for_update()?;
+        if info.update_available {
+            println!(
+                "Update available: v{} -> v{} ({})",
+                info.current_version, info.latest_version, info.release_url
+            );
+            println!("Run `andromeda update` to install it.");
+        } else {
+            println!("Andromeda is up to date (v{}).", info.current_version);
+        }
+        return Ok(());
+    }
+    if args[0] == "update" {
+        let force = args[1..].iter().any(|a| a == "--force");
+        let endpoint = default_endpoint();
+        if let Ok(mut client) = IpcClient::connect(&endpoint) {
+            let _ = client.call("shutdown_daemon", serde_json::json!({}));
+            thread::sleep(Duration::from_millis(250));
+        }
+        let report = apply_self_update(force)?;
+        if report.updated {
+            println!(
+                "Updated Andromeda v{} -> v{} in {} ({} files).",
+                report.previous_version,
+                report.new_version,
+                report.install_dir,
+                report.files_updated.len()
+            );
+        } else {
+            println!("Andromeda is already up to date (v{}).", report.previous_version);
+        }
         return Ok(());
     }
 
@@ -87,7 +126,8 @@ fn print_help() {
          \tandromeda playstore <on|off> <name> [--ignore-guardrail]\n\
          \tandromeda smoke <name> --apk <path> --pkg <package> [--activity <comp>] [--windowed] [--ignore-guardrail]\n\
          \tandromeda bench <name> [--windowed] [--ignore-guardrail]\n\
-         \tandromeda daemon <ping|status|up <name>|down <name>|freeze <name>|playstore <on|off> <name>|storage|prune [name]|audit|shutdown>"
+         \tandromeda daemon <ping|status|up <name>|down <name>|freeze <name>|playstore <on|off> <name>|storage|prune [name]|audit|shutdown>\n\
+         \tandromeda check-update | update [--force] | --version"
     );
 }
 

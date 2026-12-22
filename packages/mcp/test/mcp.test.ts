@@ -9,7 +9,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
-import { createAndromedaMcpServer } from "../src/index.js";
+import { compactUiHierarchyXml, createAndromedaMcpServer, downscalePngBase64 } from "../src/index.js";
 
 function testEndpoint(suffix: string): string {
   if (process.platform === "win32") {
@@ -174,6 +174,25 @@ test("MCP server exposes expected tools and bridges calls to AndromedaClient", a
     ipcClient.close();
     await daemon.close();
   }
+});
+
+test("compactUiHierarchyXml strips wrapper containers and keeps tap centers", () => {
+  const rawXml = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2424]">
+    <node index="0" text="" resource-id="" class="android.widget.LinearLayout" package="com.example.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2424]">
+      <node index="0" text="Sign In" resource-id="com.example.app:id/login_btn" class="android.widget.Button" package="com.example.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[100,1800][980,1940]" />
+    </node>
+  </node>
+</hierarchy>`;
+
+  const compact = compactUiHierarchyXml(rawXml);
+  assert.ok(compact.length < rawXml.length * 0.25, `expected huge shrink, got ${compact.length}/${rawXml.length}`);
+  assert.match(compact, /Button "Sign In" id=login_btn @\(540,1870\) \[clickable\]/);
+});
+
+test("downscalePngBase64 leaves non-PNG mocks unchanged", () => {
+  assert.equal(downscalePngBase64("iVBORw=="), "iVBORw==");
 });
 
 test("andromeda-mcp CLI works over real stdio transport", async () => {

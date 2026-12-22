@@ -54,7 +54,9 @@ export function McpSetupView({
   onToggleRawAdb: (enabled: boolean) => void;
   onRefreshAudit: () => void;
 }) {
-  const [clientTab, setClientTab] = useState<"claude" | "gemini" | "codex" | "cursor">("claude");
+  const [clientTab, setClientTab] = useState<"claude" | "gemini" | "codex" | "cursor" | "other">(
+    "claude",
+  );
 
   const mcpSnippet = JSON.stringify(
     {
@@ -81,42 +83,66 @@ export function McpSetupView({
     2,
   );
 
+  const agentPrompt = [
+    `Add the "andromeda" stdio MCP server to my MCP configuration so you can launch Android emulators, install APKs, tap UI elements, capture screenshots, and read logs.`,
+    ``,
+    `Server config:`,
+    mcpSnippet,
+    ``,
+    `Once added, verify the connection by calling \`list_devices\` and \`list_profiles\`.`,
+  ].join("\n");
+
+  const isPromptTab = clientTab === "other";
+
+  const clientTabs: Array<{ id: typeof clientTab; label: string }> = [
+    { id: "claude", label: "Claude" },
+    { id: "gemini", label: "Gemini" },
+    { id: "codex", label: "Codex" },
+    { id: "cursor", label: "Cursor" },
+    { id: "other", label: "Any Other Agent" },
+  ];
+
   const clientHints: Record<typeof clientTab, string> = {
     claude: "Paste into ~/.claude.json or project .mcp.json (Claude Code)",
     gemini: "Paste into ~/.gemini/settings.json (Gemini CLI)",
     codex: "Register stdio command in ~/.codex/config.toml or MCP settings",
     cursor: "Paste into .cursor/mcp.json (Cursor)",
+    other:
+      "Copy & paste this prompt into Antigravity, Windsurf, Cline, Copilot, Zed, or any coding agent",
   };
 
   return (
-    <div className="panel-grid">
-      <div className="panel-card">
+    <div className="panel-grid mcp-grid">
+      <div className="panel-card mcp-card">
         <div className="panel-head">
           <div>
             <h3>Connect Your AI Coding Agent</h3>
             <p className="muted">
-              Let Claude Code, Gemini CLI, Codex, or Cursor install APKs, tap UI, record clips, and
-              read logs on your exact running device.
+              Let Claude Code, Gemini CLI, Codex, Cursor, or any MCP agent install APKs, tap UI,
+              record clips, and read logs on your live device.
             </p>
           </div>
-          <CopyButton text={mcpSnippet} label="Copy JSON" />
+          <CopyButton
+            text={isPromptTab ? agentPrompt : mcpSnippet}
+            label={isPromptTab ? "Copy Prompt" : "Copy JSON"}
+          />
         </div>
 
         <div className="pill-tabs">
-          {(["claude", "gemini", "codex", "cursor"] as const).map((t) => (
+          {clientTabs.map((t) => (
             <button
-              key={t}
+              key={t.id}
               type="button"
-              className={`pill-tab ${clientTab === t ? "active" : ""}`}
-              onClick={() => setClientTab(t)}
+              className={`pill-tab ${clientTab === t.id ? "active" : ""}`}
+              onClick={() => setClientTab(t.id)}
             >
-              {t}
+              {t.label}
             </button>
           ))}
         </div>
 
         <p className="hint-line mono">{clientHints[clientTab]}</p>
-        <pre className="code-block mono">{mcpSnippet}</pre>
+        <pre className="code-block mono">{isPromptTab ? agentPrompt : mcpSnippet}</pre>
 
         <div className="tier-row">
           <span className="tier-pill">
@@ -138,7 +164,7 @@ export function McpSetupView({
         </div>
       </div>
 
-      <div className="panel-card">
+      <div className="panel-card mcp-card">
         <div className="panel-head">
           <div>
             <h3>Recent Agent Activity</h3>
@@ -331,7 +357,7 @@ export function DoctorPathsView({
             <h3>Environment & Paths Setup</h3>
             <p className="muted">
               {doctor?.sdk_status?.sdk_ready === false
-                ? "Android SDK not detected yet — point to your SDK folder and save."
+                ? "Android SDK not detected yet. Point to your SDK folder and save."
                 : "Hardware acceleration, portable SDK paths, and 8 GB guardrails"}
             </p>
           </div>
@@ -358,10 +384,24 @@ export function DoctorPathsView({
             </strong>
           </div>
           <div>
-            <span>Installed Images ({doctor?.host_abi ?? "x86_64"})</span>
-            <strong>
+            <span>Images ({doctor?.host_abi ?? "x86_64"})</span>
+            <strong className="image-chip-list">
               {doctor?.installed_images && doctor.installed_images.length > 0
-                ? doctor.installed_images.map((s) => s.replace("system-images;", "")).join(", ")
+                ? doctor.installed_images.map((s) => {
+                    const parts = s.replace("system-images;", "").split(";");
+                    const api = (parts[0] ?? "").replace("android-", "API ");
+                    const flv =
+                      parts[1] === "google_apis_playstore"
+                        ? "Play"
+                        : parts[1] === "google_apis"
+                          ? "Google"
+                          : "AOSP";
+                    return (
+                      <span key={s} className="image-chip" title={s}>
+                        {api} {flv}
+                      </span>
+                    );
+                  })
                 : "None detected"}
             </strong>
           </div>
@@ -384,16 +424,18 @@ export function DoctorPathsView({
             });
           }}
         >
-          <label>
-            <span>
-              <FolderOpen size={12} /> Data & AVDs Folder
-            </span>
-            <input value={dataDir} onChange={(e) => setDataDir(e.target.value)} required />
-          </label>
-          <label>
-            <span>Android SDK Dir</span>
-            <input value={sdkDir} onChange={(e) => setSdkDir(e.target.value)} required />
-          </label>
+          <div className="settings-row-2">
+            <label>
+              <span>
+                <FolderOpen size={12} /> Data &amp; AVDs Folder
+              </span>
+              <input value={dataDir} onChange={(e) => setDataDir(e.target.value)} required />
+            </label>
+            <label>
+              <span>Android SDK Dir</span>
+              <input value={sdkDir} onChange={(e) => setSdkDir(e.target.value)} required />
+            </label>
+          </div>
           <label>
             <span>ADB Binary Path</span>
             <input value={adbPath} onChange={(e) => setAdbPath(e.target.value)} required />

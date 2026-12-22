@@ -2,6 +2,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use andromeda_core::ipc::{default_endpoint, IpcClient};
+use andromeda_core::update::{
+    apply_self_update, check_for_update, UpdateApplyReport, UpdateCheckInfo, CURRENT_VERSION,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::Emitter;
@@ -112,6 +115,32 @@ fn get_workspace_paths() -> WorkspacePathsInfo {
         is_dev_repo,
         is_bundled_mcp,
     }
+}
+
+#[tauri::command]
+fn get_app_version() -> &'static str {
+    CURRENT_VERSION
+}
+
+#[tauri::command]
+async fn check_app_update() -> Result<UpdateCheckInfo, String> {
+    tauri::async_runtime::spawn_blocking(|| check_for_update().map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| format!("Task join error: {e}"))?
+}
+
+#[tauri::command]
+async fn install_app_update() -> Result<UpdateApplyReport, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let endpoint = default_endpoint();
+        if let Ok(mut client) = IpcClient::connect(&endpoint) {
+            let _ = client.call_as("desktop", "shutdown_daemon", json!({}));
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        apply_self_update(false).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("Task join error: {e}"))?
 }
 
 #[tauri::command]
@@ -233,7 +262,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             daemon_rpc,
             get_workspace_paths,
-            install_cli_to_path
+            install_cli_to_path,
+            get_app_version,
+            check_app_update,
+            install_app_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running Andromeda Desktop");
