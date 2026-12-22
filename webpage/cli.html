@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CLI Reference: Andromeda v0.1.0</title>
+  <meta name="description" content="Complete Andromeda v0.1.0 CLI reference grouped by setup, lifecycle, optimization, and testing." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a href="index.html" class="brand">Andromeda <span class="brand-ver">docs</span></a>
+      <nav class="nav" aria-label="Primary">
+        <a href="index.html#install">Install</a>
+        <a href="quickstart.html">Quickstart</a>
+        <a href="benchmarks.html">Benchmarks</a>
+        <a href="mcp.html">MCP</a>
+        <a href="cli.html" class="active">CLI</a>
+      </nav>
+      <div class="nav-right">
+        <a href="index.html" class="btn-sm-ghost">&larr; Home</a>
+        <a href="https://github.com/Geervan/Andromeda/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer" class="btn-sm">Download v0.1.0</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="docs-shell">
+      <aside class="sidebar" aria-label="Docs navigation">
+        <div class="side-search-wrap">
+          <input type="text" class="side-search" id="sideSearch" placeholder="Search docs..." autocomplete="off" aria-label="Search documentation" />
+          <span class="side-kbd">/</span>
+          <div class="side-results" id="sideResults" hidden></div>
+        </div>
+
+        <ul class="side-nav">
+          <li><a href="quickstart.html"><span>Quickstart</span><span class="side-count">CLI / App</span></a></li>
+          <li><a href="benchmarks.html"><span>Benchmarks</span><span class="side-count">4 metrics</span></a></li>
+          <li><a href="mcp.html"><span>MCP setup</span><span class="side-count">38 / 6</span></a></li>
+          <li><a href="cli.html" class="active"><span>CLI reference</span><span class="side-count">4 groups</span></a></li>
+        </ul>
+
+        <div class="side-foot">
+          Need the installer?<br />
+          <a href="index.html#install">Go to Install &rarr;</a>
+        </div>
+      </aside>
+
+      <div class="docs-main">
+        <section class="docs-sec" id="cli">
+          <span class="sec-eyebrow">04 &middot; Command Line</span>
+          <h2>CLI reference</h2>
+          <p class="docs-lead">Every <code>andromeda</code> command grouped by workflow. Run <code>andromeda --help</code> anytime for the full colorized guide.</p>
+
+          <div class="filter-bar">
+            <input type="text" class="search-input" id="cliSearch" placeholder="Filter commands (e.g. freeze, playstore, update)..." autocomplete="off" />
+          </div>
+          <div id="cliContainer"></div>
+
+          <nav class="page-pager" aria-label="Pagination">
+            <a href="mcp.html" class="pager-link"><span class="pager-dir">&larr; Previous</span><span class="pager-title">MCP setup</span></a>
+            <a href="index.html" class="pager-link is-next"><span class="pager-dir">Back &rarr;</span><span class="pager-title">Home &amp; Install</span></a>
+          </nav>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span>Andromeda v0.1.0 &middot; Your Android, a little lighter.</span>
+      <div class="footer-links">
+        <a href="index.html">Home</a>
+        <a href="index.html#install">Install</a>
+        <a href="https://github.com/Geervan/Andromeda/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">Download v0.1.0</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="site.js"></script>
+</body>
+</html>

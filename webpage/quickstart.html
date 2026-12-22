@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quickstart: Andromeda v0.1.0</title>
+  <meta name="description" content="Get started with Andromeda v0.1.0 using the CLI or Desktop App. Zero Java or Android Studio required." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a href="index.html" class="brand">Andromeda <span class="brand-ver">docs</span></a>
+      <nav class="nav" aria-label="Primary">
+        <a href="index.html#install">Install</a>
+        <a href="quickstart.html" class="active">Quickstart</a>
+        <a href="benchmarks.html">Benchmarks</a>
+        <a href="mcp.html">MCP</a>
+        <a href="cli.html">CLI</a>
+      </nav>
+      <div class="nav-right">
+        <a href="index.html" class="btn-sm-ghost">&larr; Home</a>
+        <a href="https://github.com/Geervan/Andromeda/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer" class="btn-sm">Download v0.1.0</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="docs-shell">
+      <aside class="sidebar" aria-label="Docs navigation">
+        <div class="side-search-wrap">
+          <input type="text" class="side-search" id="sideSearch" placeholder="Search docs..." autocomplete="off" aria-label="Search documentation" />
+          <span class="side-kbd">/</span>
+          <div class="side-results" id="sideResults" hidden></div>
+        </div>
+
+        <ul class="side-nav">
+          <li><a href="quickstart.html" class="active"><span>Quickstart</span><span class="side-count">CLI / App</span></a></li>
+          <li><a href="benchmarks.html"><span>Benchmarks</span><span class="side-count">4 metrics</span></a></li>
+          <li><a href="mcp.html"><span>MCP setup</span><span class="side-count">38 / 6</span></a></li>
+          <li><a href="cli.html"><span>CLI reference</span><span class="side-count">4 groups</span></a></li>
+        </ul>
+
+        <div class="side-foot">
+          Need the installer?<br />
+          <a href="index.html#install">Go to Install &rarr;</a>
+        </div>
+      </aside>
+
+      <div class="docs-main">
+        <section class="docs-sec" id="quickstart">
+          <span class="sec-eyebrow">01 &middot; Getting Started</span>
+          <h2>Quickstart</h2>
+          <p class="docs-lead">Zero Java or Android Studio required: SDK tools and OS images download straight from Google. Pick whether you prefer the terminal or the desktop app.</p>
+
+          <div class="mode-bar">
+            <div class="segmented" role="tablist" aria-label="Quickstart mode">
+              <button class="seg-btn active" role="tab" type="button" data-qsmode="cli">CLI</button>
+              <button class="seg-btn" role="tab" type="button" data-qsmode="desktop">Desktop App</button>
+            </div>
+            <span class="caption" style="margin:0">Defaults to CLI; both share the same daemon &amp; AVDs.</span>
+          </div>
+
+          <div class="qs-mode-panel active" data-qspanel="cli">
+            <div class="profile-pick" role="group" aria-label="Choose device profile">
+              <button class="p-card active" type="button" data-profile="lean-a16">
+                <div class="p-head"><span class="p-name">lean-a16</span><span class="p-badge">default</span></div>
+                <div class="p-desc">API 36, AOSP, 1.5 GB. Zero Google bloat.</div>
+              </button>
+              <button class="p-card" type="button" data-profile="lean-a15">
+                <div class="p-head"><span class="p-name">lean-a15</span><span class="p-badge">aosp</span></div>
+                <div class="p-desc">API 35, AOSP, 1.5 GB. Broad compatibility.</div>
+              </button>
+              <button class="p-card" type="button" data-profile="pixel-a15">
+                <div class="p-head"><span class="p-name">pixel-a15</span><span class="p-badge">play store</span></div>
+                <div class="p-desc">API 35, Play Store, 2.0 GB. Maps &amp; Sign-In.</div>
+              </button>
+            </div>
+
+            <ol class="steps">
+              <li>
+                <div>
+                  <div class="step-title">Check your system and install base SDK</div>
+                  <p class="step-desc">Checks virtualization (WHPX / HVF / KVM) and downloads ADB + Emulator (~350 MB) if missing.</p>
+                  <div class="code">
+                    <div class="code-head"><span>terminal</span><button class="copy" type="button" aria-label="Copy command">Copy</button></div>
+                    <pre><code>andromeda doctor
+andromeda bootstrap-sdk</code></pre>
+                  </div>
+                </div>
+              </li>
+
+              <li>
+                <div>
+                  <div class="step-title">Create your selected emulator</div>
+                  <p class="step-desc" id="qsProfileNote">Pure AOSP Android 16 (1.5 GB RAM, zero Google bloat).</p>
+                  <div class="code">
+                    <div class="code-head"><span>terminal</span><button class="copy" type="button" aria-label="Copy command">Copy</button></div>
+                    <pre><code id="qsCreateCode">andromeda install-image 36 default
+andromeda create dev_a16 --profile lean-a16</code></pre>
+                  </div>
+                </div>
+              </li>
+
+              <li>
+                <div>
+                  <div class="step-title">Start, freeze while coding, and clean up</div>
+                  <p class="step-desc">Use <code>daemon up</code> whenever you want Freeze or automatic snapshot cleanup on exit.</p>
+                  <div class="code">
+                    <div class="code-head"><span>terminal</span><button class="copy" type="button" aria-label="Copy command">Copy</button></div>
+                    <pre><code id="qsDaemonCode">andromeda daemon up dev_a16 --windowed
+andromeda daemon freeze dev_a16
+andromeda daemon down dev_a16</code></pre>
+                  </div>
+                </div>
+              </li>
+
+              <li class="step-highlight">
+                <div>
+                  <div class="step-title"><span class="step-mark">Optional: trim an existing Android Studio AVD</span><span class="step-stamp">No data lost</span></div>
+                  <p class="step-desc">Disables background Google apps without deleting data. Fully reversible.</p>
+                  <div class="code">
+                    <div class="code-head"><span>terminal</span><button class="copy" type="button" aria-label="Copy command">Copy</button></div>
+                    <pre><code>andromeda optimize &lt;your-avd&gt;
+andromeda unoptimize &lt;your-avd&gt;</code></pre>
+                  </div>
+                </div>
+              </li>
+            </ol>
+          </div>
+
+          <div class="qs-mode-panel" data-qspanel="desktop">
+            <div class="gui-steps">
+              <details class="gui-step" open>
+                <summary>
+                  <span class="gui-step-head"><span class="gui-num">STEP 01</span><span class="gui-title">Launch &amp; choose a drive</span></span>
+                </summary>
+                <div class="gui-step-body">
+                  <p>Open <code>andromeda-desktop</code>. On first run, the Drive Picker lets you choose where to store the SDK (~350 MB) and AVDs so your system drive stays free.</p>
+                </div>
+              </details>
+              <details class="gui-step">
+                <summary>
+                  <span class="gui-step-head"><span class="gui-num">STEP 02</span><span class="gui-title">Pick a Device Model</span></span>
+                </summary>
+                <div class="gui-step-body">
+                  <p>Select <strong>Lean A16</strong> (recommended), <strong>Lean A15</strong>, or <strong>Pixel A15</strong> (Play Store ON) and click Create. Andromeda downloads the image automatically with live progress.</p>
+                </div>
+              </details>
+              <details class="gui-step">
+                <summary>
+                  <span class="gui-step-head"><span class="gui-num">STEP 03</span><span class="gui-title">Launch, Freeze &amp; wake</span></span>
+                </summary>
+                <div class="gui-step-body">
+                  <p>Switch between <strong>Windowed</strong> and <strong>Headless</strong> in the action dock. Hit <strong>Freeze</strong> when you go back to prompting to drop RAM and CPU straight to zero.</p>
+                </div>
+              </details>
+              <details class="gui-step">
+                <summary>
+                  <span class="gui-step-head"><span class="gui-num">STEP 04</span><span class="gui-title">Built-in Doctor, MCP &amp; CLI views</span></span>
+                </summary>
+                <div class="gui-step-body">
+                  <p>Check host RAM and SDK health in <strong>Doctor &amp; Paths</strong>, copy ready-made AI client configs in <strong>MCP Setup</strong>, or inspect commands in <strong>CLI Guide</strong>.</p>
+                </div>
+              </details>
+            </div>
+
+            <div class="note-highlight">
+              <span class="note-kicker">Existing AVDs</span>
+              <strong>Already use Android Studio?</strong> Your AVDs from <code>~/.android/avd</code> show up automatically in Desktop. Select one and click <strong>Optimize</strong> to trim background bloat without losing apps or data.
+            </div>
+          </div>
+
+          <div class="two-note">
+            <div class="two-box">
+              <span class="chip chip-sand">While open</span>
+              <h3>Optimize</h3>
+              <p>Disables background Google apps and telemetry. Freed <strong>+164 MB RAM</strong> inside Android and cut idle CPU by <strong>78.7%</strong> in our reference run. Add <code>--keep-playstore</code> to keep Play Store on.</p>
+            </div>
+            <div class="two-box">
+              <span class="chip chip-forest">While coding</span>
+              <h3>Freeze</h3>
+              <p>Saves a Quickboot snapshot and stops every emulator process cleanly: <strong>0 MB RAM</strong> and <strong>0% CPU</strong> on your laptop, waking back up in roughly <strong>4 seconds</strong>.</p>
+            </div>
+          </div>
+
+          <details class="cat-acc" style="margin-top:20px">
+            <summary><span class="cat-head"><span class="cat-title">Default config and data paths by OS</span><span class="cat-count">3 OS</span></span></summary>
+            <div class="cat-body">
+              <div class="tbl-wrap">
+                <table>
+                  <thead>
+                    <tr><th>OS</th><th>Config file</th><th>Data dir</th><th>SDK dir</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td><strong>Windows</strong></td><td><code>%APPDATA%\Andromeda\andromeda.toml</code></td><td><code>%LOCALAPPDATA%\Andromeda\data</code></td><td><code>%LOCALAPPDATA%\Android\Sdk</code></td></tr>
+                    <tr><td><strong>macOS</strong></td><td><code>~/Library/Application Support/Andromeda/andromeda.toml</code></td><td><code>~/Library/Application Support/Andromeda/data</code></td><td><code>~/Library/Android/sdk</code></td></tr>
+                    <tr><td><strong>Linux</strong></td><td><code>~/.config/andromeda/andromeda.toml</code></td><td><code>~/.local/share/andromeda</code></td><td><code>~/Android/Sdk</code></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="caption" style="padding-bottom:6px">Override with <code>ANDROMEDA_CONFIG</code>, <code>ANDROMEDA_DATA_DIR</code>, <code>ANDROID_HOME</code>, or <code>andromeda init</code>. Add custom AVD folders under <code>extra_avd_dirs</code> in <code>andromeda.toml</code>.</p>
+            </div>
+          </details>
+
+          <nav class="page-pager" aria-label="Pagination">
+            <a href="index.html" class="pager-link"><span class="pager-dir">&larr; Previous</span><span class="pager-title">Home &amp; Install</span></a>
+            <a href="benchmarks.html" class="pager-link is-next"><span class="pager-dir">Next &rarr;</span><span class="pager-title">Benchmarks</span></a>
+          </nav>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span>Andromeda v0.1.0 &middot; Your Android, a little lighter.</span>
+      <div class="footer-links">
+        <a href="index.html">Home</a>
+        <a href="index.html#install">Install</a>
+        <a href="https://github.com/Geervan/Andromeda/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">Download v0.1.0</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="site.js"></script>
+</body>
+</html>
