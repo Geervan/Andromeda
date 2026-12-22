@@ -108,74 +108,14 @@ fn enable_windows_vt() {
 #[cfg(not(windows))]
 fn enable_windows_vt() {}
 
-fn glyph_rows(ch: char) -> [&'static str; 5] {
-    match ch {
-        '>' => [
-            "##...",
-            ".###.",
-            "..###",
-            ".###.",
-            "##...",
-        ],
-        'A' => [
-            ".###.",
-            "#...#",
-            "#####",
-            "#...#",
-            "#...#",
-        ],
-        'N' => [
-            "#...#",
-            "##..#",
-            "#.#.#",
-            "#..##",
-            "#...#",
-        ],
-        'D' => [
-            "####.",
-            "#...#",
-            "#...#",
-            "#...#",
-            "####.",
-        ],
-        'R' => [
-            "####.",
-            "#...#",
-            "####.",
-            "#..#.",
-            "#...#",
-        ],
-        'O' => [
-            ".###.",
-            "#...#",
-            "#...#",
-            "#...#",
-            ".###.",
-        ],
-        'M' => [
-            "#...#",
-            "##.##",
-            "#.#.#",
-            "#...#",
-            "#...#",
-        ],
-        'E' => [
-            "####",
-            "#...",
-            "###.",
-            "#...",
-            "####",
-        ],
-        ' ' => [
-            "..",
-            "..",
-            "..",
-            "..",
-            "..",
-        ],
-        _ => ["...", "...", "...", "...", "..."],
-    }
-}
+const ANSI_SHADOW_BANNER: [&str; 6] = [
+    concat!("█╗     ", " ███╗  ", "█╗  █╗ ", "████╗  ", "████╗  ", " ███╗  ", "█╗  █╗ ", "█████╗ ", "████╗  ", " ███╗ "),
+    concat!("╚█╗    ", "█╔══█╗ ", "██╗ █║ ", "█╔══█╗ ", "█╔══█╗ ", "█╔══█╗ ", "██╗██║ ", "█╔═══╝ ", "█╔══█╗ ", "█╔══█╗"),
+    concat!(" ╚█╗   ", "█████║ ", "█╔█╗█║ ", "█║  █║ ", "████╔╝ ", "█║  █║ ", "█╔█╔█║ ", "████╗  ", "█║  █║ ", "█████║"),
+    concat!(" █╔╝   ", "█╔══█║ ", "█║╚██║ ", "█║  █║ ", "█╔═█╗  ", "█║  █║ ", "█║╚╝█║ ", "█╔══╝  ", "█║  █║ ", "█╔══█║"),
+    concat!("█╔╝    ", "█║  █║ ", "█║ ╚█║ ", "████╔╝ ", "█║ ╚█╗ ", "╚███╔╝ ", "█║  █║ ", "█████╗ ", "████╔╝ ", "█║  █║"),
+    concat!("╚╝     ", "╚╝  ╚╝ ", "╚╝  ╚╝ ", "╚═══╝  ", "╚╝  ╚╝ ", " ╚══╝  ", "╚╝  ╚╝ ", "╚════╝ ", "╚═══╝  ", "╚╝  ╚╝"),
+];
 
 fn lerp_rgb(a: (u8, u8, u8), b: (u8, u8, u8), t: f32) -> (u8, u8, u8) {
     let clamp = t.clamp(0.0, 1.0);
@@ -200,49 +140,33 @@ fn gradient_color(t: f32) -> (u8, u8, u8) {
 }
 
 pub fn print_banner(p: &Palette, version: &str) {
-    let word = "> ANDROMEDA";
-    let mut fg_rows: Vec<Vec<bool>> = vec![Vec::new(); 5];
-    for (gi, ch) in word.chars().enumerate() {
-        let rows = glyph_rows(ch);
-        for r in 0..5 {
-            if gi > 0 {
-                fg_rows[r].push(false);
-            }
-            for px in rows[r].chars() {
-                fg_rows[r].push(px == '#');
-            }
-        }
-    }
-
-    let width = fg_rows[0].len();
-    let total_rows = 6;
-    let total_cols = width + 1;
+    let max_cols = ANSI_SHADOW_BANNER
+        .iter()
+        .map(|l| l.chars().count())
+        .max()
+        .unwrap_or(1);
 
     println!();
-    for r in 0..total_rows {
-        let mut line = String::from("  ");
-        for c in 0..total_cols {
-            let is_fg = r < 5 && c < width && fg_rows[r][c];
-            let is_shadow = !is_fg && r > 0 && c > 0 && (r - 1) < 5 && (c - 1) < width && fg_rows[r - 1][c - 1];
-            if is_fg {
-                let t = c as f32 / (width.max(2) - 1) as f32;
-                let (cr, cg, cb) = gradient_color(t);
-                if p.color {
-                    line.push_str(&format!("\x1b[38;2;{cr};{cg};{cb}m█\x1b[0m"));
+    for row in ANSI_SHADOW_BANNER {
+        let mut out = String::from("  ");
+        if !p.color {
+            for ch in row.chars() {
+                out.push(if ch == '█' { '#' } else { ' ' });
+            }
+        } else {
+            for (ci, ch) in row.chars().enumerate() {
+                if ch == '█' {
+                    let t = ci as f32 / (max_cols.max(2) - 1) as f32;
+                    let (r, g, b) = gradient_color(t);
+                    out.push_str(&format!("\x1b[38;2;{r};{g};{b}m█\x1b[0m"));
+                } else if ch == ' ' {
+                    out.push(' ');
                 } else {
-                    line.push('#');
+                    out.push_str(&format!("\x1b[38;2;68;75;96m{ch}\x1b[0m"));
                 }
-            } else if is_shadow {
-                if p.color {
-                    line.push_str("\x1b[38;2;54;59;76m▒\x1b[0m");
-                } else {
-                    line.push(' ');
-                }
-            } else {
-                line.push(' ');
             }
         }
-        println!("{line}");
+        println!("{out}");
     }
 
     println!(
