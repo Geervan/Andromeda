@@ -2,6 +2,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -11,6 +12,14 @@ use crate::supervisor::hide_console_window;
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const REPO_SLUG: &str = "Geervan/Andromeda";
+const UPDATE_CACHE_TTL_SECS: u64 = 86_400;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedUpdateEntry {
+    checked_at_epoch: u64,
+    latest_version: String,
+    release_url: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateCheckInfo {
@@ -83,13 +92,22 @@ pub fn cleanup_stale_old_files(dir: &Path) {
 }
 
 pub fn check_for_update() -> Result<UpdateCheckInfo> {
+    let info = check_for_update_with_timeout(8)?;
+    if let Some(cache_path) = default_update_cache_path() {
+        write_update_cache(&cache_path, unix_now_secs(), &info);
+    }
+    Ok(info)
+}
+
+fn check_for_update_with_timeout(timeout_secs: u64) -> Result<UpdateCheckInfo> {
     let api_url = format!("https://api.github.com/repos/{REPO_SLUG}/releases/latest");
+    let timeout_str = timeout_secs.to_string();
     let mut cmd = Command::new(curl_bin());
     hide_console_window(&mut cmd);
     cmd.args([
         "-fsSL",
         "--max-time",
-        "8",
+        &timeout_str,
         "-H",
         "Accept: application/vnd.github+json",
         "-H",
@@ -322,6 +340,95 @@ pub fn apply_self_update(force: bool) -> Result<UpdateApplyReport> {
     })
 }
 
+fn unix_now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+pub fn default_update_cache_path() -> Option<PathBuf> {
+    if cfg!(windows) {
+        env::var_os("LOCALAPPDATA")
+            .map(|dir| PathBuf::from(dir).join("Andromeda").join("update-check.json"))
+    } else if let Some(xdg) = env::var_os("XDG_CACHE_HOME") {
+        Some(PathBuf::from(xdg).join("andromeda").join("update-check.json"))
+    } else {
+        env::var_os("HOME").map(|h| {
+            PathBuf::from(h)
+                .join(".cache")
+                .join("andromeda")
+                .join("update-check.json")
+        })
+    }
+}
+
+fn read_fresh_update_cache(
+    cache_path: &Path,
+    now_epoch: u64,
+    current_version: &str,
+) -> Option<UpdateCheckInfo> {
+    let raw = fs::read_to_string(cache_path).ok()?;
+    let cached: CachedUpdateEntry = serde_json::from_str(&raw).ok()?;
+    if now_epoch.saturating_sub(cached.checked_at_epoch) >= UPDATE_CACHE_TTL_SECS {
+        return None;
+    }
+    let update_available = is_newer_version(&cached.latest_version, current_version);
+    Some(UpdateCheckInfo {
+        current_version: current_version.to_string(),
+        latest_version: cached.latest_version,
+        update_available,
+        release_url: cached.release_url,
+        asset_name: release_asset_name().to_string(),
+        asset_url: String::new(),
+    })
+}
+
+fn write_update_cache(cache_path: &Path, now_epoch: u64, info: &UpdateCheckInfo) {
+    if let Some(parent) = cache_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let entry = CachedUpdateEntry {
+        checked_at_epoch: now_epoch,
+        latest_version: info.latest_version.clone(),
+        release_url: info.release_url.clone(),
+    };
+    if let Ok(json) = serde_json::to_string(&entry) {
+        let _ = fs::write(cache_path, json);
+    }
+}
+
+/// Checks GitHub Releases at most once every 24h using a local cache file so interactive CLI runs stay fast.
+pub fn check_for_update_cached() -> Option<UpdateCheckInfo> {
+    if env::var_os("ANDROMEDA_NO_UPDATE_CHECK").is_some() {
+        return None;
+    }
+    let cache_path = default_update_cache_path()?;
+    let now = unix_now_secs();
+    if let Some(cached) = read_fresh_update_cache(&cache_path, now, CURRENT_VERSION) {
+        return cached.update_available.then_some(cached);
+    }
+    match check_for_update_with_timeout(2) {
+        Ok(info) => {
+            write_update_cache(&cache_path, now, &info);
+            info.update_available.then_some(info)
+        }
+        Err(_) => {
+            // Back off for the TTL window when offline so every CLI command doesn't stall 2s.
+            let backoff = UpdateCheckInfo {
+                current_version: CURRENT_VERSION.to_string(),
+                latest_version: CURRENT_VERSION.to_string(),
+                update_available: false,
+                release_url: format!("https://github.com/{REPO_SLUG}/releases/latest"),
+                asset_name: release_asset_name().to_string(),
+                asset_url: String::new(),
+            };
+            write_update_cache(&cache_path, now, &backoff);
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,6 +440,32 @@ mod tests {
         assert!(is_newer_version("1.0.0", "0.9.9"));
         assert!(!is_newer_version("v0.1.0", "0.1.0"));
         assert!(!is_newer_version("v0.0.9", "0.1.0"));
+    }
+
+    #[test]
+    fn update_cache_respects_ttl_and_semver() {
+        let dir = env::temp_dir().join("andromeda-update-cache-test");
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("update-check.json");
+        let info = UpdateCheckInfo {
+            current_version: "0.1.0".into(),
+            latest_version: "0.1.1".into(),
+            update_available: true,
+            release_url: "https://github.com/Geervan/Andromeda/releases/tag/v0.1.1".into(),
+            asset_name: "Andromeda-win-x64.zip".into(),
+            asset_url: String::new(),
+        };
+        write_update_cache(&path, 1_000_000, &info);
+
+        let hit = read_fresh_update_cache(&path, 1_000_000 + 3600, "0.1.0").unwrap();
+        assert!(hit.update_available);
+        assert_eq!(hit.latest_version, "0.1.1");
+
+        let same_ver = read_fresh_update_cache(&path, 1_000_000 + 3600, "0.1.1").unwrap();
+        assert!(!same_ver.update_available);
+
+        assert!(read_fresh_update_cache(&path, 1_000_000 + UPDATE_CACHE_TTL_SECS, "0.1.0").is_none());
+        let _ = fs::remove_dir_all(&dir);
     }
 }
 

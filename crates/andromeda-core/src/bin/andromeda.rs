@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::io::{self, BufRead};
+use std::io::{self, BufRead, IsTerminal};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::thread;
@@ -13,18 +13,44 @@ use andromeda_core::error::Result;
 use andromeda_core::ipc::{default_endpoint, IpcClient};
 use andromeda_core::runtime::avd::AvdRuntime;
 use andromeda_core::runtime::{DeviceSpec, RuntimeAdapter, StartOptions};
-use andromeda_core::update::{apply_self_update, check_for_update, CURRENT_VERSION};
+use andromeda_core::update::{
+    apply_self_update, check_for_update, check_for_update_cached, CURRENT_VERSION,
+};
 
 fn main() -> ExitCode {
-    if let Err(err) = run() {
+    let args: Vec<String> = env::args().skip(1).collect();
+    if let Err(err) = run(&args) {
         eprintln!("Error: {err}");
         return ExitCode::FAILURE;
     }
+    maybe_print_update_notice(&args);
     ExitCode::SUCCESS
 }
 
-fn run() -> Result<()> {
-    let args: Vec<String> = env::args().skip(1).collect();
+fn maybe_print_update_notice(args: &[String]) {
+    if !io::stdout().is_terminal() || !io::stderr().is_terminal() {
+        return;
+    }
+    let skip = matches!(
+        args.first().map(String::as_str),
+        Some("check-update" | "update" | "--version" | "-V" | "version")
+    );
+    if skip {
+        return;
+    }
+    if let Some(info) = check_for_update_cached() {
+        let pal = Palette::detect();
+        eprintln!(
+            "  {} Andromeda {} -> {}  (run {})",
+            pal.badge_warn("UPDATE"),
+            pal.amber(&format!("v{}", info.current_version)),
+            pal.lime(&format!("v{}", info.latest_version)),
+            pal.mint("andromeda update"),
+        );
+    }
+}
+
+fn run(args: &[String]) -> Result<()> {
     let pal = Palette::detect();
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
         print_help(&pal);
