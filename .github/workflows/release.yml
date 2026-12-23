@@ -132,7 +132,6 @@ jobs:
         with:
           tag_name: ${{ steps.tag.outputs.name }}
           files: artifacts/*
-          generate_release_notes: true
           body: |
             ## Direct Downloads (${{ steps.tag.outputs.name }})
 
@@ -159,4 +158,6 @@ jobs:
             ```
 
             ---
+
+            **Full Changelog:** https://github.com/Geervan/Andromeda/commits/${{ steps.tag.outputs.name }}
 
