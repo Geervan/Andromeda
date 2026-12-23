@@ -71,7 +71,7 @@
               <button class="tab active" type="button" data-tab="m-ag">Antigravity</button>
               <button class="tab" type="button" data-tab="m-cl">Claude Desktop</button>
               <button class="tab" type="button" data-tab="m-cu">Cursor</button>
-              <button class="tab" type="button" data-tab="m-en">Env vars</button>
+              <button class="tab" type="button" data-tab="m-ot">Any Other Agent</button>
             </div>
 
             <div class="tab-panel active" data-panel="m-ag">
@@ -116,13 +116,24 @@
               </div>
             </div>
 
-            <div class="tab-panel" data-panel="m-en">
+            <div class="tab-panel" data-panel="m-ot">
               <div class="code">
-                <div class="code-head"><span>Optional env vars</span><button class="copy" type="button" aria-label="Copy command">Copy</button></div>
-                <pre><code>ANDROMEDA_CALLER        # Caller label in mcp-audit.jsonl (default: "mcp")
-ANDROMEDA_IPC_ENDPOINT  # Override IPC endpoint for andromed
-ANDROMEDA_DAEMON_BIN    # Explicit path to andromed binary</code></pre>
+                <div class="code-head"><span>Prompt for Windsurf, Cline, Codex, Copilot, Zed, or any coding agent</span><button class="copy" type="button" aria-label="Copy prompt">Copy</button></div>
+                <pre><code>Add the "andromeda" stdio MCP server to my MCP configuration so you can launch Android emulators, install APKs, tap UI elements, capture screenshots, and read logs.
+
+Server config:
+{
+  "mcpServers": {
+    "andromeda": {
+      "command": "node",
+      "args": ["&lt;ANDROMEDA_BIN_DIR&gt;/andromeda-mcp.cjs"]
+    }
+  }
+}
+
+Once added, verify the connection by calling `list_devices` and `list_profiles`.</code></pre>
               </div>
+              <p class="caption">Use <code>%LOCALAPPDATA%\Andromeda\bin\andromeda-mcp.cjs</code> on Windows or <code>~/.local/share/andromeda/bin/andromeda-mcp.cjs</code> on macOS/Linux.</p>
             </div>
           </div>
 
