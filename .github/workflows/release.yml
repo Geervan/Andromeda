@@ -133,4 +133,30 @@ jobs:
           tag_name: ${{ steps.tag.outputs.name }}
           files: artifacts/*
           generate_release_notes: true
+          body: |
+            ## Direct Downloads (${{ steps.tag.outputs.name }})
+
+            | Platform | Archive |
+            | :--- | :--- |
+            | **Windows (x64)** | [Andromeda-win-x64.zip](https://github.com/Geervan/Andromeda/releases/download/${{ steps.tag.outputs.name }}/Andromeda-win-x64.zip) |
+            | **macOS (Apple Silicon)** | [Andromeda-macos-arm64.tar.gz](https://github.com/Geervan/Andromeda/releases/download/${{ steps.tag.outputs.name }}/Andromeda-macos-arm64.tar.gz) |
+            | **macOS (Intel)** | [Andromeda-macos-x64.tar.gz](https://github.com/Geervan/Andromeda/releases/download/${{ steps.tag.outputs.name }}/Andromeda-macos-x64.tar.gz) |
+            | **Linux (x64)** | [Andromeda-linux-x64.tar.gz](https://github.com/Geervan/Andromeda/releases/download/${{ steps.tag.outputs.name }}/Andromeda-linux-x64.tar.gz) |
+
+            Each archive includes `andromeda-desktop`, `andromeda`, `andromed`, and `andromeda-mcp.cjs`.
+
+            ## Quick Install
+
+            **Windows (PowerShell):**
+            ```powershell
+            $script = irm 'https://raw.githubusercontent.com/Geervan/Andromeda/${{ steps.tag.outputs.name }}/install.ps1'
+            & ([scriptblock]::Create($script)) -Version ${{ steps.tag.outputs.name }}
+            ```
+
+            **macOS / Linux:**
+            ```sh
+            curl -fsSL 'https://raw.githubusercontent.com/Geervan/Andromeda/${{ steps.tag.outputs.name }}/install.sh' | ANDROMEDA_VERSION=${{ steps.tag.outputs.name }} sh
+            ```
+
+            ---
 
