@@ -62,6 +62,10 @@ export function App() {
   const [selectedCustomName, setSelectedCustomName] = useState<string>("");
   const [pinnedNames, setPinnedNames] = useState<string[]>(() => loadPinnedNames());
   const shelfRef = useRef<HTMLDivElement | null>(null);
+  const [shelfScroll, setShelfScroll] = useState<{ left: boolean; right: boolean }>({
+    left: false,
+    right: false,
+  });
   const [devices, setDevices] = useState<ManagedDeviceView[]>([]);
   const [hostFreeMb, setHostFreeMb] = useState<number | null>(null);
   const [hostTotalMb, setHostTotalMb] = useState<number | null>(null);
@@ -113,6 +117,27 @@ export function App() {
     activeSpec.id === "custom"
       ? selectedCustomName || devices[0]?.name || ""
       : activeSpec.targetAvdName;
+
+  const updateShelfScroll = useCallback(() => {
+    const el = shelfRef.current;
+    if (!el) {
+      setShelfScroll({ left: false, right: false });
+      return;
+    }
+    const left = el.scrollLeft > 12;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 12;
+    setShelfScroll((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useEffect(() => {
+    if (tab !== "shelf") return;
+    updateShelfScroll();
+    const el = shelfRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => updateShelfScroll());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [tab, shelfCards.length, updateShelfScroll]);
 
   const pinCustomAvd = useCallback((name: string) => {
     if (!name || PRESET_AVD_NAMES.has(name)) return;
@@ -522,17 +547,24 @@ export function App() {
                 LIGHTER
               </div>
               <div className="shelf-slider-shell">
-                {shelfCards.length > 4 && (
+                {shelfScroll.left && (
                   <button
                     type="button"
                     className="shelf-nav-btn left"
                     aria-label="Scroll models left"
-                    onClick={() => shelfRef.current?.scrollBy({ left: -260, behavior: "smooth" })}
+                    onClick={() => {
+                      const el = shelfRef.current;
+                      if (!el) return;
+                      el.scrollBy({
+                        left: -Math.max(240, Math.round(el.clientWidth * 0.55)),
+                        behavior: "smooth",
+                      });
+                    }}
                   >
                     <ChevronLeft size={16} />
                   </button>
                 )}
-                <div className="phone-shelf" ref={shelfRef}>
+                <div className="phone-shelf" ref={shelfRef} onScroll={updateShelfScroll}>
                   {shelfCards.map((spec) => {
                     const dev =
                       spec.id === "custom"
@@ -550,12 +582,19 @@ export function App() {
                     );
                   })}
                 </div>
-                {shelfCards.length > 4 && (
+                {shelfScroll.right && (
                   <button
                     type="button"
                     className="shelf-nav-btn right"
                     aria-label="Scroll models right"
-                    onClick={() => shelfRef.current?.scrollBy({ left: 260, behavior: "smooth" })}
+                    onClick={() => {
+                      const el = shelfRef.current;
+                      if (!el) return;
+                      el.scrollBy({
+                        left: Math.max(240, Math.round(el.clientWidth * 0.55)),
+                        behavior: "smooth",
+                      });
+                    }}
                   >
                     <ChevronRight size={16} />
                   </button>

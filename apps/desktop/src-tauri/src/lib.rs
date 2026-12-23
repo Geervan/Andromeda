@@ -1,13 +1,14 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use andromeda_core::ipc::{default_endpoint, IpcClient};
 use andromeda_core::update::{
     apply_self_update, check_for_update, UpdateApplyReport, UpdateCheckInfo, CURRENT_VERSION,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::Emitter;
+use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WindowEvent};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkspacePathsInfo {
@@ -252,12 +253,167 @@ fn spawn_event_listener(app: tauri::AppHandle) {
     });
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct SavedWindowState {
+    width: u32,
+    height: u32,
+    x: Option<i32>,
+    y: Option<i32>,
+    maximized: bool,
+}
+
+impl Default for SavedWindowState {
+    fn default() -> Self {
+        Self {
+            width: 1140,
+            height: 760,
+            x: None,
+            y: None,
+            maximized: true,
+        }
+    }
+}
+
+struct WindowTracker {
+    state: SavedWindowState,
+    path: Option<PathBuf>,
+    ready: bool,
+}
+
+fn load_window_state(path: &Path) -> Option<SavedWindowState> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<SavedWindowState>(&raw).ok()
+}
+
+fn save_window_state(path: &Path, state: &SavedWindowState) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(state) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
+fn position_visible_in_bounds(x: i32, y: i32, monitors: &[(i32, i32, u32, u32)]) -> bool {
+    // Require at least a 40x40 grab region inside an active monitor so unplugged displays never hide the window.
+    let probe_x = x.saturating_add(40);
+    let probe_y = y.saturating_add(40);
+    monitors.iter().any(|&(mx, my, mw, mh)| {
+        let right = mx.saturating_add(mw as i32);
+        let bottom = my.saturating_add(mh as i32);
+        probe_x >= mx && probe_x < right && probe_y >= my && probe_y < bottom
+    })
+}
+
+fn sync_window_state(window: &tauri::Window, state: &mut SavedWindowState) {
+    let is_min = window.is_minimized().unwrap_or(false);
+    if is_min {
+        return;
+    }
+    let is_max = window.is_maximized().unwrap_or(false);
+    state.maximized = is_max;
+    if !is_max {
+        if let Ok(size) = window.inner_size() {
+            if size.width >= 900 && size.height >= 620 {
+                state.width = size.width;
+                state.height = size.height;
+            }
+        }
+        if let Ok(pos) = window.outer_position() {
+            state.x = Some(pos.x);
+            state.y = Some(pos.y);
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let tracker = Arc::new(Mutex::new(WindowTracker {
+        state: SavedWindowState::default(),
+        path: None,
+        ready: false,
+    }));
+    let tracker_setup = Arc::clone(&tracker);
+    let tracker_event = Arc::clone(&tracker);
+
     tauri::Builder::default()
-        .setup(|app| {
+        .setup(move |app| {
+            let state_path = app
+                .path()
+                .app_local_data_dir()
+                .ok()
+                .map(|dir| dir.join("window-state.json"));
+            let saved = state_path.as_deref().and_then(load_window_state);
+
+            if let Some(win) = app.get_webview_window("main") {
+                let initial = match saved {
+                    Some(st) => {
+                        let w = st.width.max(900);
+                        let h = st.height.max(620);
+                        let _ = win.set_size(PhysicalSize::new(w, h));
+                        if let (Some(x), Some(y)) = (st.x, st.y) {
+                            let bounds: Vec<(i32, i32, u32, u32)> = win
+                                .available_monitors()
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|m| {
+                                    let p = m.position();
+                                    let s = m.size();
+                                    (p.x, p.y, s.width, s.height)
+                                })
+                                .collect();
+                            if position_visible_in_bounds(x, y, &bounds) {
+                                let _ = win.set_position(PhysicalPosition::new(x, y));
+                            }
+                        }
+                        let _ = win.show();
+                        if st.maximized {
+                            let _ = win.maximize();
+                        }
+                        SavedWindowState {
+                            width: w,
+                            height: h,
+                            ..st
+                        }
+                    }
+                    None => {
+                        let _ = win.show();
+                        let _ = win.maximize();
+                        SavedWindowState::default()
+                    }
+                };
+                if let Ok(mut guard) = tracker_setup.lock() {
+                    guard.state = initial;
+                    guard.path = state_path;
+                    guard.ready = true;
+                }
+            }
+
             spawn_event_listener(app.handle().clone());
             Ok(())
+        })
+        .on_window_event(move |window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            match event {
+                WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
+                    if let Ok(mut guard) = tracker_event.lock() {
+                        if guard.ready {
+                            sync_window_state(window, &mut guard.state);
+                        }
+                    }
+                }
+                WindowEvent::CloseRequested { .. } => {
+                    if let Ok(mut guard) = tracker_event.lock() {
+                        sync_window_state(window, &mut guard.state);
+                        if let Some(ref path) = guard.path {
+                            save_window_state(path, &guard.state);
+                        }
+                    }
+                }
+                _ => {}
+            }
         })
         .invoke_handler(tauri::generate_handler![
             daemon_rpc,
@@ -269,5 +425,38 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Andromeda Desktop");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_run_defaults_to_maximized() {
+        assert!(SavedWindowState::default().maximized);
+    }
+
+    #[test]
+    fn saved_state_roundtrips_json() {
+        let dir = std::env::temp_dir().join("andromeda-win-state-test");
+        let path = dir.join("window-state.json");
+        let state = SavedWindowState {
+            width: 1280,
+            height: 820,
+            x: Some(120),
+            y: Some(60),
+            maximized: false,
+        };
+        save_window_state(&path, &state);
+        assert_eq!(load_window_state(&path), Some(state));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn offscreen_monitor_position_is_rejected() {
+        let monitors = [(0, 0, 1920, 1080)];
+        assert!(position_visible_in_bounds(100, 100, &monitors));
+        assert!(!position_visible_in_bounds(2200, 100, &monitors));
+    }
 }
 
