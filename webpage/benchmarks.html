@@ -67,27 +67,27 @@
       <div class="docs-main">
         <section class="docs-sec" id="benchmarks">
           <span class="sec-eyebrow is-sand">02 &middot; Real Measurements</span>
-          <h2>8.63 GB lighter. Almost 10x quieter.</h2>
-          <p class="docs-lead">Measured on one Windows laptop (16 threads, 15.64 GB RAM, Intel UHD Graphics), comparing a stock Android Studio AVD (<code>Pixel_6</code>) against <code>pixel_a15</code> and <code>lean_a16</code>. Run <code>andromeda bench &lt;avd&gt;</code> on your own machine to compare.</p>
+          <h2>Same-AVD comparisons. <span class="u-accent">No apples-to-oranges.</span></h2>
+          <p class="docs-lead">Three clean views: <code>Pixel_6</code> Stock vs. Optimized, <code>pixel_a15</code> Unoptimized vs. Optimized (60s-settled on a 12-thread / 7.3 GB Windows host), and <code>lean_a16</code> Pure AOSP as-is. Run <code>andromeda bench &lt;avd&gt;</code> on your own machine to verify.</p>
 
           <div class="bench-hero">
             <div class="bench-card">
-              <div class="bench-card-top"><span>Disk footprint</span><span class="chip chip-forest">-76.6%</span></div>
-              <div class="bench-big is-forest">2.63 GB</div>
-              <div class="bench-pair">was <strong>11.26 GB</strong> on Pixel_6</div>
-              <div class="bench-why">Pure AOSP image + snapshot cleanup on <code>daemon down</code>.</div>
+              <div class="bench-card-top"><span>pixel_a15 Idle CPU</span><span class="chip chip-forest">-87.9%</span></div>
+              <div class="bench-big is-forest">4.24%</div>
+              <div class="bench-pair">was <strong>35.05%</strong> unoptimized A15</div>
+              <div class="bench-why">Same Android 15 Play Store image, Play Store kept ON.</div>
             </div>
             <div class="bench-card">
-              <div class="bench-card-top"><span>Idle host CPU</span><span class="chip chip-forest">-89.6%</span></div>
+              <div class="bench-card-top"><span>Pixel_6 Idle CPU</span><span class="chip chip-forest">-78.7%</span></div>
+              <div class="bench-big">4.96%</div>
+              <div class="bench-pair">was <strong>23.33%</strong> stock Pixel_6</div>
+              <div class="bench-why">What <code>Optimize</code> does to an existing Android Studio AVD.</div>
+            </div>
+            <div class="bench-card">
+              <div class="bench-card-top"><span>lean_a16 (Pure AOSP)</span><span class="chip chip-forest">2.63 GB</span></div>
               <div class="bench-big">2.43%</div>
-              <div class="bench-pair">was <strong>23.33%</strong> on stock Pixel_6</div>
-              <div class="bench-why">Fans stay quiet while your editor and compiler run.</div>
-            </div>
-            <div class="bench-card">
-              <div class="bench-card-top"><span>Wake from Freeze</span><span class="chip chip-sand">Play Store ON</span></div>
-              <div class="bench-big is-sand">4.11 s</div>
-              <div class="bench-pair">from <strong>0 MB RAM / 0% CPU</strong></div>
-              <div class="bench-why"><code>pixel_a15</code> keeps Google services &amp; still beats Pixel_6 disk by 8.1 GB.</div>
+              <div class="bench-pair">idle CPU &middot; <strong>4.66 s</strong> wake from Freeze</div>
+              <div class="bench-why">Zero Google bloat out of the box, 1.5 GB guest RAM.</div>
             </div>
           </div>
 
@@ -123,19 +123,19 @@
               <div class="tbl-wrap" style="margin-top:16px">
                 <table>
                   <thead>
-                    <tr><th>Metric</th><th>Pixel_6 stock</th><th>Pixel_6 opt.</th><th>pixel_a15</th><th>lean_a16</th></tr>
+                    <tr><th>Metric</th><th>Pixel_6 stock</th><th>Pixel_6 opt.</th><th>pixel_a15 unopt.*</th><th>pixel_a15 opt.*</th><th>lean_a16 (as-is)</th></tr>
                   </thead>
                   <tbody>
-                    <tr><td>Cold boot</td><td>61.61 s</td><td>69.54 / 63.18 s</td><td>57.14 s</td><td><strong>49.79 s</strong></td></tr>
-                    <tr><td>PC RAM (60s idle, WS)</td><td>3,245 MB</td><td>3,252 / 3,277 MB</td><td>3,114 MB</td><td><strong>2,656 MB</strong></td></tr>
-                    <tr><td>Idle CPU (25s avg)</td><td>23.33%</td><td>4.96% / 14.67%</td><td>25.46%*</td><td><strong>2.43%</strong></td></tr>
-                    <tr><td>Android MemAvailable</td><td>632.4 MB</td><td>796.2 MB</td><td>754.8 MB</td><td>471.8 MB (of 1.5G)</td></tr>
-                    <tr><td>Android processes</td><td>411</td><td>407 to 409</td><td>368</td><td><strong>364</strong></td></tr>
-                    <tr><td>Freeze to wake</td><td>N/A</td><td>N/A</td><td>5.72 s to <strong>4.11 s</strong></td><td>5.81 s to <strong>4.66 s</strong></td></tr>
+                    <tr><td>Cold boot</td><td>61.61 s</td><td>69.54 / 63.18 s</td><td>47.91 s</td><td>52.10 s</td><td><strong>49.79 s</strong></td></tr>
+                    <tr><td>PC RAM (60s idle, WS)</td><td>3,245 MB</td><td>3,252 / 3,277 MB</td><td>1,994.4 MB</td><td><strong>1,636.4 MB</strong></td><td>2,656 MB</td></tr>
+                    <tr><td>Idle CPU (25s avg, settled)</td><td>23.33%</td><td>4.96% / 14.67%</td><td>35.05%</td><td><strong>4.24%</strong></td><td><strong>2.43%</strong></td></tr>
+                    <tr><td>Android MemAvailable</td><td>632.4 MB</td><td>796.2 MB</td><td>830.7 MB</td><td><strong>876.1 MB</strong></td><td>471.8 MB (of 1.5G)</td></tr>
+                    <tr><td>Android processes</td><td>411</td><td>407 to 409</td><td>364</td><td>367</td><td><strong>364</strong></td></tr>
+                    <tr><td>Freeze to wake</td><td>N/A</td><td>N/A</td><td>N/A</td><td>5.72 s to <strong>4.11 s</strong></td><td>5.81 s to <strong>4.66 s</strong></td></tr>
                   </tbody>
                 </table>
               </div>
-              <p class="caption" style="padding-bottom:6px">* <code>pixel_a15</code> was measured before running Optimize, with Play Store active. Optimize disabled 10 extra Google apps on <code>Pixel_6</code> (Photos, Gmail, Digital Wellbeing, Messages, YT Music, Maps, Docs, YouTube, System Intelligence, Private Compute).</p>
+              <p class="caption" style="padding-bottom:6px"><code>Pixel_6</code> and <code>lean_a16</code> were measured on a 16-thread / 15.64 GB Windows host. *<code>pixel_a15</code> Unoptimized vs. Optimized (60s-settled, Play Store kept ON) was measured on a 12-thread / 7.3 GB Windows host; its cold-boot and Freeze-to-wake baselines are from the 16-thread / 12-thread windowed runs.</p>
             </div>
           </details>
 

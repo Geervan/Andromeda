@@ -105,39 +105,41 @@
     disk: {
       title: 'Total disk footprint (AVD + OS image)',
       note: 'Lower is better. Andromeda AVDs measured after daemon down purges the Quickboot snapshot.',
-      takeaway: '<strong>Why it shrinks so much:</strong> pure AOSP images are less than half the size of Google APIs images, and <code>daemon down</code> cleans up the ~1.5 to 2 GB snapshot that normal close leaves behind.',
+      takeaway: '<strong>Why it shrinks:</strong> <code>lean_a16</code> uses a pure AOSP image (~1.91 GB) and <code>daemon down</code> purges the ~1.5 to 2 GB Quickboot snapshot that normal close leaves behind.',
       max: 12,
       unit: ' GB',
       rows: [
-        { label: 'Pixel_6 (Stock / Opt.)', value: 11.26, color: '#3a3f4b', delta: 'baseline' },
-        { label: 'pixel_a15 (Play Store ON)', value: 3.16, color: '#b4bccb', delta: '-71.9%', recommended: true },
-        { label: 'lean_a16 (Pure AOSP)', value: 2.63, color: '#ffffff', delta: '-76.6%' }
+        { label: 'Pixel_6 (Stock / Opt.)', value: 11.26, color: '#3a3f4b', delta: 'existing AVD' },
+        { label: 'pixel_a15 (Play Store ON)', value: 3.16, color: '#b4bccb', delta: '2.11 GB img', recommended: true },
+        { label: 'lean_a16 (Pure AOSP, as-is)', value: 2.63, color: '#ffffff', delta: '1.91 GB img' }
       ]
     },
     ram: {
       title: 'Host RAM after 60s idle (Working Set)',
-      note: 'Lower is better. Guest RAM: 2 GB (Pixel_6, pixel_a15) vs. 1.5 GB (lean_a16).',
-      takeaway: '<strong>Honest note:</strong> QEMU reserves configured guest RAM even when apps are disabled, so Optimize alone barely moves PC RAM. Use <code>lean_a16</code> (1.5 GB) or <strong>Freeze</strong> (0 MB) to reclaim your laptop memory.',
+      note: 'Lower is better. pixel_a15 Opt vs. Unopt measured on 12-thread / 7.3 GB host; Pixel_6 & lean_a16 on 16-thread / 15.64 GB host.',
+      takeaway: '<strong>Apples-to-apples A15:</strong> optimizing <code>pixel_a15</code> trimmed <strong>358 MB</strong> of host Working Set (1,994.4 to 1,636.4 MB). Use <strong>Freeze</strong> (0 MB) to reclaim 100% of host RAM.',
       max: 3600,
       unit: ' MB',
       rows: [
-        { label: 'Pixel_6 (Optimized)', value: 3277, color: '#687082', delta: '+1.0%' },
         { label: 'Pixel_6 (Stock)', value: 3245, color: '#3a3f4b', delta: 'baseline' },
-        { label: 'pixel_a15 (Play Store ON)', value: 3114, color: '#b4bccb', delta: '-4.0%', recommended: true },
-        { label: 'lean_a16 (Pure AOSP)', value: 2656, color: '#ffffff', delta: '-18.2%' }
+        { label: 'Pixel_6 (Optimized)', value: 3277, color: '#687082', delta: '+1.0%' },
+        { label: 'pixel_a15 (Unoptimized)', value: 1994.4, color: '#687082', delta: 'A15 baseline' },
+        { label: 'pixel_a15 (Optimized)', value: 1636.4, color: '#b4bccb', delta: '-18.0%', recommended: true },
+        { label: 'lean_a16 (Pure AOSP, as-is)', value: 2656, color: '#ffffff', delta: '1.5 GB guest' }
       ]
     },
     cpu: {
-      title: 'Idle host CPU % (25s avg, 35 to 60s post-boot)',
-      note: 'Lower is better. Normalized across 16 CPU threads (n = 1 cold-start sample).',
-      takeaway: '<strong>Biggest real-world win:</strong> disabling background Google bloat cut <code>Pixel_6</code> idle CPU by <strong>78.7%</strong> (23.33% to 4.96%). <code>pixel_a15</code> was tested <em>before</em> Optimize, with Play Store active.',
-      max: 28,
+      title: 'Idle host CPU % (25s avg, 60s settled)',
+      note: 'Lower is better. Each pair compared against its own unoptimized baseline (normalized across host CPU threads).',
+      takeaway: '<strong>Same-AVD wins:</strong> pausing background Google bloat cut <code>Pixel_6</code> idle CPU by <strong>78.7%</strong> (23.33% to 4.96%) and <code>pixel_a15</code> by <strong>87.9%</strong> (35.05% to 4.24%). <code>lean_a16</code> idles at <strong>2.43%</strong> out of the box.',
+      max: 38,
       unit: '%',
       rows: [
-        { label: 'pixel_a15 (Play ON, unoptimized)', value: 25.46, color: '#b4bccb', delta: 'pre-opt.', recommended: true },
-        { label: 'Pixel_6 (Stock)', value: 23.33, color: '#3a3f4b', delta: 'baseline' },
+        { label: 'pixel_a15 (Unoptimized)', value: 35.05, color: '#687082', delta: 'A15 baseline' },
+        { label: 'pixel_a15 (Optimized)', value: 4.24, color: '#b4bccb', delta: '-87.9%', recommended: true },
+        { label: 'Pixel_6 (Stock)', value: 23.33, color: '#3a3f4b', delta: 'Pixel_6 baseline' },
         { label: 'Pixel_6 (Optimized)', value: 4.96, color: '#687082', delta: '-78.7%' },
-        { label: 'lean_a16 (Pure AOSP)', value: 2.43, color: '#ffffff', delta: '-89.6%' }
+        { label: 'lean_a16 (Pure AOSP, as-is)', value: 2.43, color: '#ffffff', delta: 'pure AOSP' }
       ]
     },
     boot: {
@@ -147,10 +149,11 @@
       max: 80,
       unit: ' s',
       rows: [
+        { label: 'Pixel_6 (Stock)', value: 61.61, color: '#3a3f4b', delta: 'Pixel_6 baseline' },
         { label: 'Pixel_6 (Optimized 1st boot)', value: 69.54, color: '#687082', delta: '+12.9%' },
-        { label: 'Pixel_6 (Stock)', value: 61.61, color: '#3a3f4b', delta: 'baseline' },
-        { label: 'pixel_a15 (Play Store ON)', value: 57.14, color: '#b4bccb', delta: '-7.3%', recommended: true },
-        { label: 'lean_a16 (Pure AOSP)', value: 49.79, color: '#ffffff', delta: '-19.2%' }
+        { label: 'pixel_a15 (Unoptimized)', value: 47.91, color: '#687082', delta: 'A15 baseline' },
+        { label: 'pixel_a15 (Optimized)', value: 52.10, color: '#b4bccb', delta: '+8.7%', recommended: true },
+        { label: 'lean_a16 (Pure AOSP, as-is)', value: 49.79, color: '#ffffff', delta: 'pure AOSP' }
       ]
     }
   };
@@ -168,7 +171,11 @@
     chartBars.innerHTML = m.rows.map(r => {
       const pct = Math.max(4, Math.min(100, (r.value / m.max) * 100));
       const tag = r.recommended ? '<span class="chip chip-forest">recommended</span>' : '';
-      const deltaCls = r.delta === 'baseline' ? ' is-base' : '';
+      const deltaCls = r.delta.includes('baseline')
+        ? ' is-base'
+        : r.delta.startsWith('-')
+          ? ' is-best'
+          : '';
       return `<div class="bar-row">
         <div class="bar-meta">
           <span class="bar-name${r.recommended ? ' is-best' : ''}">${r.label} ${tag}</span>

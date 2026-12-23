@@ -1540,6 +1540,14 @@ pre code {
   margin: 8px 0 28px;
 }
 
+.u-accent {
+  text-decoration: underline;
+  text-decoration-color: #f97316;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 5px;
+  text-decoration-skip-ink: none;
+}
+
 .bench-card {
   padding: 4px 24px;
   background: transparent;
