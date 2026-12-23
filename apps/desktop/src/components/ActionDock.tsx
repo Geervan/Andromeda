@@ -307,7 +307,7 @@ export function ActionDock({
             </button>
           )}
 
-          {(isCustomTab || isPinnedCard) && activeDevice && !isBooting && (
+          {(isCustomTab || isPinnedCard || spec.hasPlayStore) && activeDevice && !isBooting && (
             <button
               type="button"
               className="btn-subtle"
@@ -318,9 +318,13 @@ export function ActionDock({
                   : onOptimize(activeDevice.name)
               }
               title={
-                activeDevice.optimized
-                  ? "Re-enable Google background packages and restore 1.0x stock defaults"
-                  : "Pause ~24 non-dev Google bloat packages (keeps Play Store & 1.0x animations)"
+                isRunning
+                  ? activeDevice.optimized
+                    ? "Re-enable Google background packages live on the running device"
+                    : "Pause non-dev Google background packages live (keeps Play Store & 1.0x animations)"
+                  : activeDevice.optimized
+                    ? "Set optimization Off for next launch (re-enables Google background apps)"
+                    : "Set optimization On for next launch (pauses Google background apps)"
               }
             >
               {activeDevice.optimized ? <RotateCcw size={13} /> : <Sparkles size={13} />}
@@ -329,8 +333,8 @@ export function ActionDock({
                   ? "Restoring..."
                   : "Optimizing..."
                 : activeDevice.optimized
-                  ? "Unoptimize"
-                  : "Optimize"}
+                  ? "Optimize: On"
+                  : "Optimize: Off"}
             </button>
           )}
 
@@ -410,8 +414,10 @@ export function ActionDock({
 
       {spec.hasPlayStore && (
         <div className="playstore-note">
-          Note: Disabling Play Store reduces background CPU bursts; total RAM stays ~2 GB. Pick{" "}
-          <strong>Lean A16</strong> (or <strong>Lean A15</strong> on low-RAM hosts) if you don&apos;t need Google Play.
+          Note: <strong>Pixel A15</strong> auto-optimizes background Google apps on first boot while keeping Play
+          Store, Sign-In, Maps SDK &amp; Firebase working. Use <strong>Unoptimize</strong> only if you need standalone
+          Google apps (Google Maps, Gmail, YouTube), or pick <strong>Lean A16</strong> / <strong>Lean A15</strong> if
+          you don&apos;t need Google Play.
         </div>
       )}
 

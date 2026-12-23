@@ -157,7 +157,3 @@ jobs:
             curl -fsSL 'https://raw.githubusercontent.com/Geervan/Andromeda/${{ steps.tag.outputs.name }}/install.sh' | ANDROMEDA_VERSION=${{ steps.tag.outputs.name }} sh
             ```
 
-            ---
-
-            **Full Changelog:** https://github.com/Geervan/Andromeda/commits/${{ steps.tag.outputs.name }}
-

@@ -944,6 +944,16 @@ impl DaemonState {
                     entry.last_activity = Instant::now();
                 }
                 drop(map);
+                if rt.should_auto_optimize_on_boot(name) {
+                    let adb = self.adb_cli();
+                    rt.apply_guest_optimization(&serial, &adb, true, true);
+                    let _ = rt.mark_avd_optimized(name, true);
+                    rt.mark_auto_optimized_done(name);
+                    rt.mark_opt_sync_pending(name, false);
+                } else if rt.take_opt_sync_pending(name) {
+                    let adb = self.adb_cli();
+                    rt.apply_guest_optimization(&serial, &adb, rt.is_avd_optimized(name), true);
+                }
                 self.emit_event(
                     "device_state_changed",
                     Some(name),
@@ -1042,11 +1052,11 @@ impl DaemonState {
 
     fn set_device_optimized(
         &self,
-        caller: &str,
+        _caller: &str,
         name: &str,
         optimized: bool,
         keep_playstore: bool,
-        ignore_guardrail: bool,
+        _ignore_guardrail: bool,
     ) -> Result<Value> {
         let rt = self.rt();
         let adb = self.adb_cli();
@@ -1064,21 +1074,17 @@ impl DaemonState {
             }
         };
 
-        let (changed, booted_headless) = if let Some(serial) = running_serial {
+        let (changed, pending_boot) = if let Some(serial) = running_serial {
             let changed = rt.apply_guest_optimization(&serial, &adb, optimized, keep_playstore);
             rt.mark_avd_optimized(name, optimized)?;
+            rt.mark_auto_optimized_done(name);
+            rt.mark_opt_sync_pending(name, false);
             (changed, false)
         } else {
-            let started = self.start_device(caller, name, true, false, ignore_guardrail)?;
-            let serial = started
-                .get("serial")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| AndromedaError::Runtime(format!("Failed getting serial for '{name}'")))?
-                .to_string();
-            let changed = rt.apply_guest_optimization(&serial, &adb, optimized, keep_playstore);
             rt.mark_avd_optimized(name, optimized)?;
-            let _ = self.stop_device(caller, name, false)?;
-            (changed, true)
+            rt.mark_auto_optimized_done(name);
+            rt.mark_opt_sync_pending(name, true);
+            (0, true)
         };
 
         self.emit_event(
@@ -1090,7 +1096,8 @@ impl DaemonState {
             "name": name,
             "optimized": optimized,
             "changed": changed,
-            "booted_headless": booted_headless,
+            "booted_headless": false,
+            "pending_boot": pending_boot,
         }))
     }
 

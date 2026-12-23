@@ -130,6 +130,40 @@ impl AvdRuntime {
         Ok(())
     }
 
+    /// Returns true when the default Pixel A15 profile has never been auto-optimized yet.
+    pub fn should_auto_optimize_on_boot(&self, name: &str) -> bool {
+        name == "andromeda_pixel_a15"
+            && !self.is_avd_optimized(name)
+            && !self.avd_subdir(name).join(".andromeda_auto_optimized").exists()
+    }
+
+    /// Records that first-boot auto-optimization has run so user Unoptimize choices persist.
+    pub fn mark_auto_optimized_done(&self, name: &str) {
+        let marker = self.avd_subdir(name).join(".andromeda_auto_optimized");
+        let _ = fs::write(marker, "");
+    }
+
+    /// Marks whether an optimization toggle made while stopped needs to be synced on next boot.
+    pub fn mark_opt_sync_pending(&self, name: &str, pending: bool) {
+        let marker = self.avd_subdir(name).join(".andromeda_opt_sync");
+        if pending {
+            let _ = fs::write(marker, "");
+        } else if marker.exists() {
+            let _ = fs::remove_file(marker);
+        }
+    }
+
+    /// Consumes and returns true if a pending optimization change should be applied on boot.
+    pub fn take_opt_sync_pending(&self, name: &str) -> bool {
+        let marker = self.avd_subdir(name).join(".andromeda_opt_sync");
+        if marker.exists() {
+            let _ = fs::remove_file(marker);
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn apply_guest_optimization(
         &self,
         serial: &str,
