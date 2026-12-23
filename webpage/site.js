@@ -437,7 +437,7 @@
   if (sideSearch && sideResults) {
     const DOC_SECTIONS = [
       { kind: 'section', title: 'Quickstart (CLI & Desktop App)', href: 'quickstart.html', text: 'profiles lean-a16 lean-a15 pixel-a15 install bootstrap-sdk optimize freeze os paths windows macos linux' },
-      { kind: 'section', title: 'Benchmarks', href: 'benchmarks.html', text: 'disk ram cpu cold boot pixel_6 lean_a16 pixel_a15 freeze wake 8.63 gb 2.43% 4.11 s' },
+      { kind: 'section', title: 'Benchmarks', href: 'benchmarks.html', text: 'disk ram cpu cold boot pixel_6 lean_a16 pixel_a15 freeze wake -87.9% -78.7% 4.24% 2.43% 4.11 s' },
       { kind: 'section', title: 'MCP Setup (38 tools)', href: 'mcp.html', text: 'antigravity claude desktop cursor agent prompt audit readOnlyHint compact xml 540px' },
       { kind: 'section', title: 'CLI Reference', href: 'cli.html', text: 'doctor create start daemon optimize unoptimize smoke bench update version' },
       { kind: 'section', title: 'Credits', href: 'credits.html', text: 'geervan aditi kishore adtkre contributors github authors' }
