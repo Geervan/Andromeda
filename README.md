@@ -6,7 +6,7 @@
 
 **Your Android. A little lighter.**
 
-[Website & Docs](https://geervan.github.io/Andromeda/) · [Check Releases](https://github.com/Geervan/Andromeda/releases) · [Install](#install) · [Available Models](#available-models) · [Benchmarks](#benchmarks)
+[Website & Docs](https://geervan.github.io/Andromeda/) · [Check Releases](https://github.com/Geervan/Andromeda/releases) · [Install](#install) · [Available Models](#available-models) · [MCP](#mcp) · [Benchmarks](#benchmarks)
 
 </div>
 
@@ -60,6 +60,29 @@ On first launch, you can pick any drive or directory for the Android SDK (~350 M
 | **Lean A15** *(Low-Spec)* | Android 15 (API 35) | Pure AOSP | 1.5 GB | Broad API 35 compatibility on RAM-tight machines |
 
 You can also boot existing custom AVDs or tune RAM, CPU, and API specs from the Desktop app or CLI.
+
+---
+
+## MCP
+
+Connect coding agents (Claude Code, Cursor, Antigravity, Codex, Windsurf) to your running emulator over stdio (`andromeda-mcp.cjs`, requires Node.js):
+
+- **38 tools across 6 groups:** Launch/freeze devices, install APKs, tap/type/swipe UI, inspect logs/crashes, and capture screen recordings (`14` read-only tools carry `readOnlyHint: true`).
+- **Token-optimized output:** UI hierarchy XML is compacted with pre-computed tap centers, and inline screenshots are downscaled to `540 px` wide by default (`raw: true` and `full_res: true` available).
+- **Security defaults:** Every call logs to `mcp-audit.jsonl`, and raw ADB (`execute_adb_command`) is blocked by default unless enabled in `andromeda.toml`.
+
+```json
+{
+  "mcpServers": {
+    "andromeda": {
+      "command": "node",
+      "args": ["<ANDROMEDA_BIN_DIR>/andromeda-mcp.cjs"]
+    }
+  }
+}
+```
+
+See the full tool list and client configs on the [MCP Setup docs](https://geervan.github.io/Andromeda/mcp.html) (or copy a ready-made prompt from **MCP Setup** in the Desktop app).
 
 ---
 

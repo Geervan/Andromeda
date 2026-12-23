@@ -200,6 +200,21 @@ td code,
   gap: 10px;
 }
 
+.nav-gh {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px;
+  font-size: 13.5px;
+  color: var(--muted);
+  text-decoration: none;
+  transition: color 0.12s;
+}
+
+.nav-gh:hover {
+  color: var(--ink);
+}
+
 .nav-toggle {
   display: none;
   align-items: center;
