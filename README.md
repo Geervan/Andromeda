@@ -88,17 +88,18 @@ See the full tool list and client configs on the [MCP Setup docs](https://geerva
 
 ## Benchmarks
 
-Measured on Windows (16 threads, 15.64 GB RAM) comparing stock Android Studio `Pixel_6` against Andromeda's profiles:
+Same-AVD comparisons (no apples-to-oranges): `Pixel_6` Stock vs. Optimized, `pixel_a15` Unoptimized vs. Optimized (60s-settled on a 12-thread / 7.3 GB Windows host, Play Store kept ON), and `lean_a16` Pure AOSP as-is:
 
-| Metric | Stock `Pixel_6` | `pixel_a15` (Play ON) | `lean_a16` (Pure AOSP) |
-| :--- | :--- | :--- | :--- |
-| **Total disk** (`daemon down`) | 11.26 GB | 3.16 GB (-71.9%) | 2.63 GB (-76.6%) |
-| **Idle PC RAM** (60s WS) | 3,245 MB | 3,114 MB (-4.0%) | 2,656 MB (-18.2%) |
-| **Idle host CPU** (25s avg) | 23.33% | 25.46%* | 2.43% (-89.6%) |
-| **Cold boot** | 61.61 s | 57.14 s (-7.3%) | 49.79 s (-19.2%) |
-| **Wake from Freeze** | N/A | 4.11 s (from 0 MB) | 4.66 s (from 0 MB) |
+| Metric | `Pixel_6` Stock | `Pixel_6` Opt. | `pixel_a15` Unopt.* | `pixel_a15` Opt.* | `lean_a16` (as-is) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Idle host CPU** (25s avg, settled) | 23.33% | **4.96%** (-78.7%) | 35.05% | **4.24%** (-87.9%) | **2.43%** |
+| **Idle PC RAM** (60s WS) | 3,245 MB | 3,252 / 3,277 MB | 1,994.4 MB | **1,636.4 MB** (-18.0%) | 2,656 MB |
+| **Android `MemAvailable`** | 632.4 MB | 796.2 MB | 830.7 MB | **876.1 MB** | 471.8 MB (of 1.5G) |
+| **Cold boot** | 61.61 s | 69.54 / 63.18 s | 47.91 s | 52.10 s | **49.79 s** |
+| **Total disk** (`daemon down`) | 11.26 GB | 11.26 GB | 3.16 GB (image+AVD) | 3.16 GB (image+AVD) | **2.63 GB** |
+| **Wake from Freeze** | N/A | N/A | N/A | **4.11 s** (from 0 MB) | **4.66 s** (from 0 MB) |
 
-\*`pixel_a15` CPU was measured before Optimize; Optimize cut `Pixel_6` idle CPU from `23.33%` to `4.96%`.
+`Pixel_6` and `lean_a16` were measured on a 16-thread / 15.64 GB Windows host. \*`pixel_a15` Unoptimized vs. Optimized (60s-settled) was measured on a 12-thread / 7.3 GB Windows host; see full tables on the [Benchmarks docs](https://geervan.github.io/Andromeda/benchmarks.html).
 
 ---
 
